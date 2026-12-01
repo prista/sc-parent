@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-config-server-deployment
+  labels:
+    app: selmag-config-server # тут тоже нужно указать зачем-то
+spec:
+  selector: # как связать pod с deployment'ом
+   matchLabels:
+     app: selmag-config-server
+  template:
+    metadata:
+      labels:
+        app: selmag-config-server # зачем-то нужно указать тоже
+    spec:
+      containers:
+        - name: selmag-config-server
+          image: selmag/config-server:26.1.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8888
+          args:
+            - --logging.level.org.springframework.security=TRACE
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: git
