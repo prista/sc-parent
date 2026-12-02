@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-eureka-server-deployment
+  labels:
+    app: selmag-eureka-server
+spec:
+  selector:
+    matchLabels:
+      app: selmag-eureka-server
+  template:
+    metadata:
+      labels:
+        app: selmag-eureka-server
+    spec:
+      containers:
+        - name: selmag-eureka-server
+          image: selmag/eureka-server:26.1.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8761
+          env:
+            # у eureka-server единственный профиль — standalone
+            - name: SPRING_PROFILES_ACTIVE
+              value: standalone
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-eureka-server-svc
+spec:
+  type: NodePort
+  ports:
+    - port: 8761
+      name: http
+  selector:
+    app: selmag-eureka-server
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: selmag-eureka-server-ingress
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: eureka.selmag.192.168.64.2.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: selmag-eureka-server-svc
+                port:
+                  name: http

@@ -1,0 +1,57 @@
+# Keycloak (realm selmag). Realm import лежит в отдельном ConfigMap
+# (keycloak-realm-configmap.yaml) и монтируется в /opt/keycloak/data/import.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak-deployment
+  labels:
+    app: keycloak
+spec:
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      volumes:
+        - name: config
+          configMap:
+            name: selmag-keycloak-realm # ConfigMap из keycloak-realm-configmap.yaml
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.1.3
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: admin
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              value: admin
+            # issuer в токенах фиксирован и одинаков для браузера и для подов:
+            # Keycloak соберёт все URL (включая iss) от этого адреса, как бы к нему ни пришли
+            - name: KC_HOSTNAME
+              value: http://keycloak.selmag.192.168.64.2.nip.io:30082
+          args:
+            - "start-dev"
+            - "--import-realm" # импортирует configMap при старте, пока БД пустая
+          volumeMounts:
+            - mountPath: /opt/keycloak/data/import
+              name: config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak-svc
+spec:
+  type: NodePort
+  ports:
+    - port: 8080
+      name: http
+      # порт фиксирован: он входит в KC_HOSTNAME/issuer. Ingress намеренно нет:
+      # ingress-nginx слушает случайный NodePort, и второй URL дал бы другой issuer
+      nodePort: 30082
+  selector:
+    app: keycloak
