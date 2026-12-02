@@ -36,3 +36,21 @@ spec:
       name: http
   selector:
     app: selmag-config-server # к каким pod'ам привязать сервис, чтобы он их обслуживал
+---
+apiVersion: networking.k8s.io/v1 # версия API для сетевых ресурсов (Ingress)
+kind: Ingress
+metadata:
+  name: selmag-config-server-ingress
+spec:
+  ingressClassName: nginx # IngressClass, который создаёт аддон ingress в minikube
+  rules:
+    - host: config.selmag.192.168.64.2.nip.io # nip.io резолвит этот хост в IP ноды minikube
+      http:
+        paths:
+          - path: / # все запросы уходят в config-server
+            pathType: Prefix
+            backend:
+              service:
+                name: selmag-config-server-svc # имя Service, куда направить запрос
+                port:
+                  name: http # порт по имени из Service (8888)
