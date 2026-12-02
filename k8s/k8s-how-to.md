@@ -1,21 +1,48 @@
-# k8s-how-to.md — шпаргалка по работе с minikube
+# k8s-how-to.md — запуск сервисов selmag в minikube
 
-## Первая настройка (один раз)
+Единая инструкция: как поднять кластер, собрать образ сервиса, загрузить его в кластер,
+задеплоить и проверить — на примере `config-server`.
 
-### Предварительно
+## Что важно знать заранее
 
-1. Убедитесь, что стоит актуальный minikube:
-   ```bash
-   brew install minikube
-   minikube version
-   ```
-2. Установите и включите kubectl (если ещё нет):
-   ```bash
-   brew install kubectl
-   ```
-3. Проверьте, что ничего не занимает ресурсы: закройте тяжёлые приложения (Docker Desktop не нужен для драйвера vfkit).
+- **Драйвер — `vfkit`** (Apple Virtualization.framework). Требует macOS 14+ и minikube 1.36+.
+  Docker Desktop для самого minikube не нужен, но нужен, чтобы **собирать образы** на хосте.
+- **Рантайм кластера — containerd**, поэтому `eval $(minikube docker-env)` не работает:
+  образы попадают в кластер только через `minikube image load` (локальный реестр не используем).
+- **С `vfkit` IP ноды доступен с macOS напрямую.** `minikube ip` (обычно `192.168.64.x`) —
+  обычный маршрутизируемый адрес, поэтому `NodePort`-сервисы открываются из браузера/curl
+  как `http://<ip>:<nodePort>` — без `port-forward` и без туннелей.
+  Для сравнения: с драйвером `docker` на macOS/Windows IP ноды живёт внутри Docker-ВМ и с хоста
+  **недоступен** — там для `NodePort` нужен `minikube service <svc> --url`, а для `LoadBalancer`
+  — `minikube tunnel`. На Linux с `docker` драйвером IP ноды тоже доступен напрямую.
+- Все манифесты в `k8s/` не задают `namespace` → ресурсы создаются в `default`
+  (или в том, что выбран в текущем kube-контексте).
 
-### Запуск кластера
+## 0. Установка инструментов (один раз)
+
+```bash
+brew install minikube kubectl vfkit
+```
+
+- `minikube` (1.36+) — сам кластер;
+- `kubectl` — CLI для работы с кластером;
+- `vfkit` — гипервизор на Apple Virtualization.framework, на нём работает драйвер `vfkit`.
+
+Проверка:
+
+```bash
+minikube version
+kubectl version --client
+vfkit --version
+```
+
+`vmnet-helper` нужен **только** для сети `vmnet-shared` (multi-node, доступ между кластерами).
+Для одного узла с сетью `nat` (по умолчанию) он не требуется.
+
+## 1. Запуск кластера (один раз)
+
+Если раньше профиль создавался с другим драйвером — сначала удалить его
+(см. раздел «Удаление кластера»), затем:
 
 ```bash
 minikube start \
@@ -27,7 +54,7 @@ minikube start \
   --kubernetes-version=v1.37.0
 ```
 
-Чтобы не набирать флаги каждый раз — сохраните дефолты профиля (один раз):
+Чтобы не набирать флаги каждый раз, сохраняем дефолты профиля (один раз):
 
 ```bash
 minikube config set driver vfkit
@@ -36,114 +63,219 @@ minikube config set memory 10240
 minikube config set disk-size 60g
 ```
 
-После этого `minikube start` поднимет кластер с нужными параметрами.
-
-### Проверка, что всё поднялось
+Проверка:
 
 ```bash
-minikube status        # Control plane и host должны быть Running
-kubectl get nodes -o wide   # нода должна быть в статусе Ready
+minikube status                 # Control Plane / host / kubelet / apiserver → Running
+kubectl get nodes -o wide       # нода Ready, CONTAINER-RUNTIME containerd
+minikube ip                     # например 192.168.64.2
+minikube ssh -- free -h         # сколько фактически доступно памяти внутри ВМ
 ```
 
-Посмотреть, сколько реально выделено памяти внутри ВМ:
+> **macOS 15+:** доступ к локальной сети защищён. Если `minikube start` падает с
+> `no route to host` при подключении к IP ВМ — включите ваш терминал/IDE в
+> System Settings → Privacy & Security → **Local Network**.
+> Для Terminal.app разрешение не требуется, для iTerm/Ghostty/терминала в IDE — требуется.
+
+## 2. Собрать образ `config-server`
+
+Имя и тег образа должны совпадать с полем `image` в манифесте
+(`k8s/config-server-deployment.yaml` → `selmag/config-server:26.1.1`).
 
 ```bash
-minikube ssh -- free -h
+# 1) executable JAR (classifier -exec), как его ждёт Dockerfile
+./mvnw -pl config-server -am clean package -DskipTests
+# результат: config-server/target/config-server-0.0.1-SNAPSHOT-exec.jar
+
+# 2) образ — через тот же build, что и в docker-compose.yaml
+docker compose build config-server
+
+# 3) проверка
+docker images | grep selmag/config-server
 ```
 
-## Ежедневная рутина
-
-### Вечером (закончили работу)
+Тег по умолчанию берётся из `docker-compose.yaml`: `${IMAGE_TAG:-26.1.1}`, версия JAR —
+`${PROJECT_VERSION:-0.0.1-SNAPSHOT}`. Если нужен другой тег, соберите с `IMAGE_TAG` и
+поправьте `image` в манифесте:
 
 ```bash
+IMAGE_TAG=26.1.2 docker compose build config-server
+```
+
+## 3. Загрузить образ в кластер
+
+```bash
+minikube image load selmag/config-server:26.1.1
+
+# проверка: образ должен появиться в списке
+minikube image ls | grep selmag
+```
+
+При `imagePullPolicy: IfNotPresent` kubelet возьмёт образ из локального стора и никуда не полезет.
+Если образ в кластер не загружен, под уйдёт в `ErrImagePull`/`ImagePullBackOff`
+(и kubelet попытается скачать `docker.io/selmag/config-server`).
+
+## 4. Применить манифест
+
+`k8s/config-server-deployment.yaml` содержит `Deployment` + `Service` типа `NodePort`:
+
+```bash
+kubectl apply -f k8s/config-server-deployment.yaml
+```
+
+Проверка, что под поднялся:
+
+```bash
+kubectl get deploy,svc,pods -l app=selmag-config-server
+kubectl describe deployment/selmag-config-server-deployment
+kubectl logs -f deployment/selmag-config-server-deployment
+```
+
+Ожидаем `Running`, `READY 1/1` и `Started ConfigServerApplication in … seconds`.
+
+## 5. Проверить доступ из хоста
+
+```bash
+IP=$(minikube ip)
+PORT=$(kubectl get svc selmag-config-server-svc -o jsonpath='{.spec.ports[0].nodePort}')
+echo "http://$IP:$PORT"
+```
+
+Эндпоинты закрыты HTTP Basic (`config` / `config-password`):
+
+```bash
+# защищено: без кредов → 401 (это и есть признак, что сервис доступен)
+curl -i http://$IP:$PORT/
+
+# health/умолчания: → 200
+curl -u config:config-password http://$IP:$PORT/application/default
+
+# реальный конфиг из git-репозитория sc26-config: → 200 + JSON
+curl -u config:config-password http://$IP:$PORT/selmag-catalogue-service/cloudconfig
+curl -u config:config-password http://$IP:$PORT/selmag-feedback-service/cloudconfig
+```
+
+В браузере: `http://$IP:$PORT/application/default` (спросит логин/пароль).
+
+> `/selmag-config-server` возвращает **404 — так и должно быть**: в репозитории
+> `sc26-config` нет приложения с таким именем. Проверять нужно на существующих:
+> `selmag-catalogue-service`, `selmag-feedback-service`, `selmag-manager-app`,
+> `selmag-customer-app`, `selmag-api-gateway` (профиль `cloudconfig`).
+
+Альтернативы, если IP ноды недоступен (другой драйвер) или нужен фиксированный локальный порт:
+
+```bash
+# minikube сам покажет доступный URL (с docker-драйвером построит туннель —
+# команду держать открытой, Ctrl-C его снимает)
+minikube service selmag-config-server-svc --url
+
+# либо порт-форвард на localhost
+kubectl port-forward svc/selmag-config-server-svc 8888:8888
+curl -u config:config-password http://localhost:8888/application/default
+```
+
+## 6. Обновление образа после изменения кода
+
+```bash
+./mvnw -pl config-server -am clean package -DskipTests
+docker compose build config-server
+minikube image load selmag/config-server:26.1.1
+kubectl rollout restart deployment/selmag-config-server-deployment
+```
+
+Тег менять не обязательно: `imagePullPolicy: IfNotPresent` заставит kubelet взять новый
+образ из локального стора. Если под после перезагрузки образа показывает старую версию —
+`kubectl describe pod` и `kubectl delete pod -l app=selmag-config-server`.
+
+## 7. Ежедневная рутина
+
+```bash
+# закончили работу — память сразу возвращается macOS, состояние сохраняется
 minikube stop
-```
 
-Память мгновенно возвращается macOS. Состояние кластера (etcd, деплойменты, данные в PVC) сохраняется на диске — ничего не теряется.
-
-### Утром (сели за работу)
-
-```bash
+# продолжили — кластер вернётся со всеми деплойментами и данными
 minikube start
 ```
 
-Кластер вернётся со всеми задеплоенными сервисами и данными. Подам нужно 1–2 минуты, чтобы прогреться — не пугайтесь статусов `Init`/`ContainerCreating` сразу после старта.
+Подам после старта нужно 1–2 минуты на прогрев — статусы `Init`/`ContainerCreating` нормальны.
 
-### После рестарта Mac
+**После перезагрузки Mac** ВМ сама не поднимется: `minikube start`, затем
+`kubectl get nodes -o wide` → `Ready`.
 
-ВМ не переживает перезагрузку хоста автоматически:
-
-1. После рестарта кластер находится в состоянии «не запущен», kubectl будет ругаться на соединение — это нормально.
-2. Выполните `minikube start`.
-3. Проверьте: `kubectl get nodes -o wide` → нода Ready.
-
-Если Mac ушёл в сон/перезагрузился без `minikube stop` — тоже ничего страшного: после пробуждения, скорее всего, понадобится `minikube stop && minikube start`. Состояние данных не пострадает.
-
-## Работа с образами своих сервисов
-
-Рантайм — containerd, поэтому docker-env не работает. Образы загружаются так:
+**Если `kubectl` ругается на соединение после рестарта** — часто остался устаревший порт
+API-сервера в `~/.kube/config`:
 
 ```bash
-# Собрать образ (Docker Desktop или докером внутри minikube)
-docker build -t practicum/orders-service:1.0 .
-
-# Загрузить в minikube (свой локальный кэш, без реестра)
-minikube image load practicum/orders-service:1.0
-
-# Проверить, что образ есть в кластере
-minikube image ls | grep orders
+minikube status        # kubeconfig: Misconfigured + "points to stale minikube-vm"
+minikube update-context
+# если apiserver при этом Stopped — поднять кластер заново:
+minikube start
 ```
 
-После обновления кода: пересобрали образ с новой версией (например `:1.1`), сделали `minikube image load practicum/orders-service:1.1`, обновили тег в манифесте, `kubectl rollout restart deployment/orders-service` (или `kubectl apply`).
+После этого проверьте, что образы на месте: `minikube image ls | grep selmag`.
+`minikube stop`/`start` образы сохраняет, `minikube delete` — уничтожает.
 
-## Полезные команды
+## 8. Удаление кластера
 
 ```bash
-# Дашборд в браузере
-minikube dashboard
+minikube delete        # удаляет ВМ/контейнер, все деплойменты, сервисы и образы кластера
+```
 
-# Доступ к сервису снаружи (для ClusterIP)
-kubectl port-forward svc/orders-svc 8080:80
-# или временно «поднять» LoadBalancer без облака
-minikube tunnel
+Docker-образы `selmag/*` на хосте и кэш `~/.minikube/cache` (базовый образ, addon-образы)
+при этом остаются — повторный старт будет быстрее.
 
-# Логи пода
-kubectl logs -f pod/<имя-пода>
-kubectl logs -f deployment/orders-service
+## 9. Что делает манифест config-server
 
-# Что происходит с подами
-kubectl get pods -o wide
-kubectl describe pod <имя-пода>
+- `Deployment` с одним контейнером `selmag/config-server:26.1.1`, порт `8888`;
+- профиль `SPRING_PROFILES_ACTIVE=git` → при запросе конфига клонирует
+  `https://github.com/prista/sc26-config.git`, поэтому поду нужен egress в интернет;
+- `Service` типа `NodePort`: порт `8888`, nodePort выделяется случайно из `30000–32767`
+  (узнать: `kubectl get svc selmag-config-server-svc`). Чтобы зафиксировать, добавьте
+  `nodePort: 30888` в `spec.ports`;
+- `namespace` не задан → `default`;
+- `args: --logging.level.org.springframework.security=TRACE` — Spring Boot подхватит это
+  как property-аргумент; в логах будет много `TRACE` от Spring Security. Убрать — просто
+  удалите `args`.
 
-# Быстро провалиться внутрь пода
-kubectl exec -it <имя-пода> -- sh
+## 10. Остальные сервисы
 
-# Состояние кластера в целом
+Схема для любого модуля одинаковая: `./mvnw -pl <module> -am clean package -DskipTests` →
+`docker compose build <service>` → `minikube image load selmag/<service>:<tag>` →
+`kubectl apply -f k8s/<service>-deployment.yaml`.
+
+Полезное окружение внутри кластера (когда появятся остальные манифесты):
+- вместо `localhost` между сервисами — DNS-имена сервисов: `http://selmag-catalogue-service:8081`,
+  `http://keycloak:8082` и т.п.;
+- `issuer-uri` Keycloak должен быть одинаковым для всех сторон и реально резолвиться из подов;
+- `LoadBalancer`-сервисам нужен `minikube tunnel` (спросит sudo), `NodePort` — нет.
+
+## 11. Полезные команды
+
+```bash
+minikube dashboard                    # веб-UI кластера
+minikube profile list                 # профили и активный кластер
 kubectl get events --sort-by=.lastTimestamp | tail -20
+kubectl logs -f deployment/<name>
+kubectl exec -it <pod> -- sh
+kubectl get pods -o wide
+kubectl describe pod <pod>
 ```
 
-## Профили (второй кластер для экспериментов)
+Ingress (если понадобится): `minikube addons enable ingress`. С `vfkit` контроллер
+открывается по IP ноды на его NodePort; при типе `LoadBalancer` — через `minikube tunnel`.
 
-```bash
-minikube start -p test --cpus=2 --memory=4096
-minikube profile test     # переключение
-minikube profile          # посмотреть текущий
-```
+## 12. Типичные проблемы
 
-## Типичные проблемы
-
-| Симптом | Что делать |
-|---|---|
-| Поды в `Pending` после старта | Подождать минуту; если не уходит — `kubectl describe pod` → обычно не хватает CPU/RAM |
-| Поды в `CrashLoopBackOff` после жёсткого рестарта Mac | `minikube stop && minikube start`; в крайнем случае `minikube delete` и старт заново (данные пропадут!) |
-| `kubectl` ругается на соединение | Кластер не запущен: `minikube start` |
-| `ImagePullBackOff` | Локальный образ не загружен в minikube: `minikube image load ...` |
-| Mac тормозит, памяти мало | `minikube stop` — память вернётся сразу |
-| Нужен образ x86 (amd64) | vfkit в свежих версиях умеет Rosetta — просто попробуйте; если нет, пересоберите образ под arm64 |
-
-## Памятка
-
-- Лимиты (10 ГБ RAM, 6 CPU) — это потолок, а не предвыделение: на старте ВМ занимает ~2 ГБ, растёт по мере нагрузки.
-- Память гипервизор не отдаёт маку обратно автоматически — только через `minikube stop`.
-- Диск 60 ГБ — sparse: физически занято только реально записанное.
-- Данные (Postgres, etcd) живут на диске `~/.minikube` — `minikube delete` их убивает окончательно.
+| Симптом | Причина | Что делать |
+|---|---|---|
+| `kubectl`: `connection refused` / `dial tcp 127.0.0.1:<порт>` | кластер остановлен или в kubeconfig устаревший порт после рестарта | `minikube start`; `minikube status` → при `Misconfigured` — `minikube update-context` |
+| `minikube start` → `no route to host` (SSH к IP ВМ) | macOS не дал терминалу доступ к локальной сети | System Settings → Privacy & Security → Local Network → включить терминал/IDE |
+| `ImagePullBackOff`, `pull access denied ... docker.io/selmag/config-server` | образ не загружен в кластер | шаг 3 (`minikube image load`), затем `kubectl rollout restart deployment/...` |
+| `ImagePullBackOff`, `InvalidImageName` | в `image` невалидный тег/префикс | привести `image` к `selmag/config-server:26.1.1` |
+| `ErrImagePull` после `minikube delete` | образы кластера удалены вместе с ним | `minikube image load` заново |
+| `CrashLoopBackOff`, в логах ошибка `git clone` | нет доступа к `github.com` (профиль `git`) | проверить egress; либо профиль `standalone,native` + конфиг из ConfigMap/volume |
+| `401` на `curl` | не переданы HTTP Basic креды | `-u config:config-password` |
+| `404` на `/selmag-config-server` | такого приложения нет в git-репозитории | проверять `/selmag-catalogue-service/cloudconfig` и др. |
+| Pod `Pending` | не хватает CPU/RAM в ВМ | `kubectl describe pod`; увеличить `--cpus`/`--memory` |
+| Mac тормозит, памяти мало | ВМ не отдаёт память обратно | `minikube stop` (память возвращается сразу) |
+| Нужен образ x86 (amd64) | хост — arm64 | vfkit умеет Rosetta; иначе пересобрать образ под arm64 |

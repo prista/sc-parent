@@ -24,3 +24,15 @@ spec:
           env:
             - name: SPRING_PROFILES_ACTIVE
               value: git
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-config-server-svc
+spec:
+  type: NodePort
+  ports:
+    - port: 8888
+      name: http
+  selector:
+    app: selmag-config-server # к каким pod'ам привязать сервис, чтобы он их обслуживал
