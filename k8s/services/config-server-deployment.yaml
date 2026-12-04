@@ -13,17 +13,27 @@ spec:
       labels:
         app: selmag-config-server # зачем-то нужно указать тоже
     spec:
+      volumes:
+        - name: config
+          configMap:
+            name: selmag-config-server-config # k8s/infrastructure/config-server-configmap.yaml
       containers:
         - name: selmag-config-server
           image: selmag/config-server:26.1.1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8888
-          args:
-            - --logging.level.org.springframework.security=TRACE
           env:
+            # native-бэкенд: плоский набор файлов {application}[-{profile}].yml в /config
+            # (ключи ConfigMap не могут содержать '/', поэтому каталоги в имени не сохраняются)
             - name: SPRING_PROFILES_ACTIVE
-              value: git
+              value: standalone,native
+            - name: SELMAG_CONFIG_SEARCH_LOCATIONS
+              value: file:///config
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
 ---
 apiVersion: v1
 kind: Service
