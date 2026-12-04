@@ -1076,7 +1076,8 @@
       "alwaysDisplayInConsole": false,
       "clientAuthenticatorType": "client-secret",
       "redirectUris": [
-        "http://localhost:8081/swagger-ui/*"
+        "http://localhost:8081/swagger-ui/*",
+        "http://catalogue.selmag.192.168.64.2.nip.io/swagger-ui/*"
       ],
       "webOrigins": [
         "+"

@@ -1,0 +1,112 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-catalogue-service-deployment
+  labels:
+    app: selmag-catalogue-service
+spec:
+  selector:
+    matchLabels:
+      app: selmag-catalogue-service
+  template:
+    metadata:
+      labels:
+        app: selmag-catalogue-service
+    spec:
+      # не даём приложению уйти в CrashLoop, пока Postgres не начнёт принимать соединения
+      initContainers:
+        - name: wait-for-db
+          image: postgres:17.4-alpine
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until pg_isready -h selmag-catalogue-db-svc -p 5432 -U catalogue -d catalogue; do sleep 2; done
+      containers:
+        - name: selmag-catalogue-service
+          image: selmag/catalogue-service:26.1.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8081
+              name: http
+          env:
+            # cloud = standalone + Eureka-клиент (см. application-cloud.yaml)
+            - name: SPRING_PROFILES_ACTIVE
+              value: cloud
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://selmag-catalogue-db-svc:5432/catalogue
+            - name: SPRING_DATASOURCE_USERNAME
+              value: catalogue
+            - name: SPRING_DATASOURCE_PASSWORD
+              value: catalogue
+            # issuer обязан совпадать с KC_HOSTNAME из keycloak.yaml байт-в-байт
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
+              value: http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_ISSUER_URI
+              value: http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag
+            # relaxed binding для eureka.client.service-url.defaultZone
+            - name: EUREKA_CLIENT_SERVICEURL_DEFAULTZONE
+              value: http://selmag-eureka-server-svc:8761/eureka/
+            # admin-server в кластере пока нет
+            - name: SPRING_BOOT_ADMIN_CLIENT_ENABLED
+              value: "false"
+            # Tempo в кластере нет — не шлём OTLP на localhost:4318
+            - name: MANAGEMENT_TRACING_ENABLED
+              value: "false"
+            - name: MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENABLED
+              value: "false"
+            # OpenAPI security scheme (см. OpenApiConfig)
+            - name: KEYCLOAK_URI
+              value: http://keycloak.selmag.192.168.64.2.nip.io:30082
+            - name: JAVA_OPTS
+              value: "-XX:MaxRAMPercentage=75"
+          # /actuator/** закрыт SCOPE_metrics, поэтому HTTP-пробы получили бы 401
+          startupProbe:
+            tcpSocket:
+              port: 8081
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 8081
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8081
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 1536Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-catalogue-service-svc
+spec:
+  selector:
+    app: selmag-catalogue-service
+  ports:
+    - port: 8081
+      name: http
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: selmag-catalogue-service-ingress
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: catalogue.selmag.192.168.64.2.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: selmag-catalogue-service-svc
+                port:
+                  name: http

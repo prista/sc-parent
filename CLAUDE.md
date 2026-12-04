@@ -116,7 +116,7 @@ There is no anonymous API surface left: `catalogue-service` requires `SCOPE_view
 - `io.projectreactor:reactor-test` (test, `customer-app`, `feedback-service`) — `StepVerifier`
 - `org.springframework.restdocs:spring-restdocs-mockmvc` (test, `catalogue-service`)
 - `org.springframework.restdocs:spring-restdocs-webtestclient` (test, `feedback-service`) — added for WebTestClient-based REST Docs, not yet used by the current tests
-- `org.springdoc:springdoc-openapi-starter-webmvc-ui` / `springdoc-openapi-starter-webflux-ui` (3.0.3, `catalogue-service` / `feedback-service`) — OpenAPI spec at `/v3/api-docs`, Swagger UI at `/swagger-ui/index.html`; OAuth2 scheme declared with `@SecurityScheme` on each application class
+- `org.springdoc:springdoc-openapi-starter-webmvc-ui` / `springdoc-openapi-starter-webflux-ui` (3.0.3, `catalogue-service` / `feedback-service`) — OpenAPI spec at `/v3/api-docs`, Swagger UI at `/swagger-ui/index.html`; in `catalogue-service` the OAuth2 scheme is an `OpenAPI` bean (`security/OpenApiConfig`) whose Keycloak URLs come from `keycloak.uri` (so they can point at a non-localhost Keycloak), while `feedback-service` still declares it with `@SecurityScheme` on the application class
 - `org.springframework.boot:spring-boot-restdocs` (test, `catalogue-service`) — provides `@AutoConfigureRestDocs`
 - `org.asciidoctor:asciidoctor-maven-plugin` (parent `build`, with `spring-restdocs-asciidoctor` 4.0.0) — renders the REST Docs HTML
 - `org.testcontainers:testcontainers-postgresql` (test, `catalogue-service`, `manager-app`)
