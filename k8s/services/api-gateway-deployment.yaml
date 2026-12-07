@@ -71,6 +71,9 @@ spec:
             # config/cloud/selmag-api-gateway/{cloudconfig,k8s}/*.yml
             - name: JAVA_OPTS
               value: "-XX:MaxRAMPercentage=75"
+            # Loki4j appender включается только при заданном LOKI (см. logback.xml)
+            - name: LOKI
+              value: http://selmag-loki-svc:3100
           # /actuator/** закрыт SCOPE_metrics (resource-server-цепочка), поэтому
           # HTTP-пробы получили бы 401
           startupProbe:

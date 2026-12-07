@@ -1,8 +1,7 @@
-# Grafana provisioning для minikube: только VictoriaMetrics.
-# UID `prometheus` обязан совпадать с тем, что зашит в панели JVM-дашборда
-# (config/grafana/dashboards/jvm-micrometer.json).
-# Loki/Tempo добавятся сюда, когда будут задеплоены в кластер (UID loki/tempo
-# уже ожидаются панелью логов дашборда).
+# Grafana provisioning для minikube: VictoriaMetrics + Loki.
+# UID `prometheus`/`loki` обязаны совпадать с тем, что зашито в панели
+# JVM-дашборда (config/grafana/dashboards/jvm-micrometer.json).
+# Tempo добавится сюда, когда будет задеплоен в кластер.
 apiVersion: 1
 
 datasources:
@@ -12,4 +11,11 @@ datasources:
     access: proxy
     url: http://selmag-victoria-metrics-svc:8428
     isDefault: true
+    editable: false
+
+  - name: loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://selmag-loki-svc:3100
     editable: false

@@ -67,6 +67,7 @@ docker pull curlimages/curl:8.10.1           && minikube image load curlimages/c
 docker pull victoriametrics/victoria-metrics:v1.158.0 && minikube image load victoriametrics/victoria-metrics:v1.158.0
 docker pull victoriametrics/vmagent:v1.158.0          && minikube image load victoriametrics/vmagent:v1.158.0
 docker pull grafana/grafana:13.3.0                    && minikube image load grafana/grafana:13.3.0
+docker pull grafana/loki:3.6.20                       && minikube image load grafana/loki:3.6.20
 
 kubectl apply -f k8s/infrastructure/keycloak-realm-configmap.yaml
 kubectl apply -f k8s/infrastructure/keycloak.yaml
@@ -81,8 +82,9 @@ kubectl create secret generic selmag-victoria-metrics-client \
   --from-literal=client-secret="$VM_CLIENT_SECRET" \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f k8s/infrastructure/vmagent.yaml
+kubectl apply -f k8s/infrastructure/loki.yaml
 
-# Grafana: provisioning (datasource VM + JVM-дашборд) генерируется из config/grafana
+# Grafana: provisioning (datasource VM + Loki + JVM-дашборд) генерируется из config/grafana
 kubectl create configmap selmag-grafana-config \
   --from-file=datasources.yml=config/grafana/k8s/datasources.yml \
   --from-file=dashboards.yml=config/grafana/provisioning/dashboards/dashboards.yml \
@@ -292,10 +294,12 @@ Grafana 13.3.0 (та же версия, что в `docker-compose.yaml`) раз�
   - datasource **VictoriaMetrics** — UID `prometheus` (на него ссылаются панели),
     URL `http://selmag-victoria-metrics-svc:8428`; k8s-вариант лежит в
     `config/grafana/k8s/datasources.yml`;
+  - datasource **loki** — UID `loki` (на него ссылается панель логов),
+    URL `http://selmag-loki-svc:3100`;
   - JVM-дашборд `jvm-micrometer` в папке `selmag` — общий
     `config/grafana/dashboards/jvm-micrometer.json`;
   - provider — общий `config/grafana/provisioning/dashboards/dashboards.yml`.
-- Панель `logs loki` пока с ошибкой: Loki и datasource `loki` в кластер не задеплоены.
+- Панель `logs loki` работает, когда приложения шлют логи в Loki (раздел 13).
 - Состояние (`grafana.db`) — на PVC `selmag-grafana-pvc`. `standard` в minikube — hostPath,
   `fsGroup` к нему не применяется, поэтому initContainer делает `chown 472:0`.
 
@@ -314,8 +318,47 @@ kubectl get pod -l app=selmag-grafana          # 1/1 Running
 kubectl get pvc selmag-grafana-pvc             # Bound
 curl -s http://grafana.selmag.192.168.64.2.nip.io/api/health
 curl -s -u admin:admin http://grafana.selmag.192.168.64.2.nip.io/api/datasources/uid/prometheus/health
+curl -s -u admin:admin http://grafana.selmag.192.168.64.2.nip.io/api/datasources/uid/loki/health
 curl -s -u admin:admin 'http://grafana.selmag.192.168.64.2.nip.io/api/search?query=JVM'
 ```
 
-Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app → api-gateway → feedback-service → customer-app → VictoriaMetrics/vmagent → Grafana.
+## 13. Loki
+
+Логи приложений собирает Loki 3.6.20 (`k8s/infrastructure/loki.yaml`): ConfigMap
+`selmag-loki-config`, PVC `selmag-loki-pvc` 1Gi, Deployment `selmag-loki-deployment`
+и ClusterIP Service `selmag-loki-svc:3100`.
+
+- Приложения шлют логи через `Loki4jAppender` из `logback.xml`, который включается
+  переменной `LOKI`; в пяти манифестах `k8s/services/*-deployment.yaml` задано
+  `LOKI=http://selmag-loki-svc:3100` (у `config-server`/`eureka-server` appender'а нет,
+  `admin-server` в k8s не запускается).
+- Метки потока: `app` (`selmag-…`, совпадает с переменной `application` дашборда),
+  `host` (имя пода), `level`, `service_name`.
+- Конфиг: filesystem storage в `/loki`, schema v13/TSDB, retention 7 дней (compactor),
+  `auth_enabled: false`; наружу Loki не публикуем — только ClusterIP и port-forward.
+- `standard` в minikube — hostPath, `fsGroup` не применяется, поэтому initContainer
+  (образ `curlimages/curl`) делает `chown -R 10001:0 /loki`. В образе самого Loki нет
+  `/bin/sh` (distroless), поэтому `kubectl exec ... sh` не сработает — отладка через HTTP.
+- Loki4j батчит записи: по умолчанию отправка раз в 60 секунд (или 1000 строк),
+  поэтому свежие логи появляются не мгновенно.
+
+После правки `selmag-loki-config` нужен `kubectl rollout restart deployment/selmag-loki-deployment`.
+
+Проверка:
+
+```bash
+kubectl get pod -l app=selmag-loki             # 1/1 Running
+kubectl get pvc selmag-loki-pvc                # Bound
+kubectl port-forward svc/selmag-loki-svc 3100:3100
+# в другом терминале:
+curl -s http://localhost:3100/ready
+curl -s http://localhost:3100/loki/api/v1/labels
+curl -sG http://localhost:3100/loki/api/v1/query_range \
+  --data-urlencode 'query={app="selmag-manager-app"}' --data-urlencode 'limit=3'
+```
+
+В Grafana: JVM (Micrometer) → панель `logs loki`; `application` — например
+`selmag-manager-app`.
+
+Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app → api-gateway → feedback-service → customer-app → VictoriaMetrics/vmagent → Loki → Grafana.
 

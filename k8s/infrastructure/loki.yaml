@@ -1,0 +1,166 @@
+# Loki для minikube: single binary, filesystem storage на PVC.
+# Приложения шлют логи через Loki4jAppender на http://selmag-loki-svc:3100
+# (env LOKI в k8s/services/*-deployment.yaml).
+# Наружу не публикуем: у Loki нет аутентификации — только ClusterIP и port-forward.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: selmag-loki-config
+  labels:
+    app: selmag-loki
+data:
+  config.yaml: |
+    auth_enabled: false
+
+    server:
+      http_listen_port: 3100
+      grpc_listen_port: 9096
+      log_level: info
+
+    common:
+      instance_addr: 127.0.0.1
+      path_prefix: /loki
+      storage:
+        filesystem:
+          chunks_directory: /loki/chunks
+          rules_directory: /loki/rules
+      replication_factor: 1
+      ring:
+        kvstore:
+          store: inmemory
+
+    schema_config:
+      configs:
+        - from: 2020-10-24
+          store: tsdb
+          object_store: filesystem
+          schema: v13
+          index:
+            prefix: index_
+            period: 24h
+
+    limits_config:
+      retention_period: 168h # 7 дней
+
+    compactor:
+      working_directory: /loki/compactor
+      delete_request_store: filesystem # обязателен при retention_enabled
+      retention_enabled: true
+
+    analytics:
+      reporting_enabled: false # minikube без доступа к stats.grafana.org
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: selmag-loki-pvc
+  labels:
+    app: selmag-loki
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-loki-deployment
+  labels:
+    app: selmag-loki
+spec:
+  replicas: 1
+  # RWO-том: второй под не должен монтировать его одновременно
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: selmag-loki
+  template:
+    metadata:
+      labels:
+        app: selmag-loki
+    spec:
+      # Для CSI-провижионеров; на minikube-hostpath fsGroup не применяется — см. initContainer
+      securityContext:
+        fsGroup: 10001
+      initContainers:
+        # standard в minikube — k8s.io/minikube-hostpath, kubelet не чоунит hostPath-тома,
+        # а Loki работает под UID 10001. Образ Loki — distroless (без /bin/sh), поэтому
+        # берём уже загруженный в minikube Alpine-образ с busybox.
+        - name: fix-permissions
+          image: curlimages/curl:8.10.1
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command:
+            - sh
+            - -c
+            - chown -R 10001:0 /loki
+          volumeMounts:
+            - name: data
+              mountPath: /loki
+      containers:
+        - name: loki
+          image: grafana/loki:3.6.20
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 10001
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          # args заменяет Cmd образа; Entrypoint /usr/bin/loki остаётся
+          args:
+            - -config.file=/etc/loki/config.yaml
+          ports:
+            - containerPort: 3100
+              name: http
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          # liveness намеренно не ставим: официальный Helm-чарт оставляет его пустым,
+          # чтобы временная неготовность не вызывала рестарт
+          volumeMounts:
+            - name: data
+              mountPath: /loki
+            - name: config
+              mountPath: /etc/loki
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: selmag-loki-pvc
+        - name: config
+          configMap:
+            name: selmag-loki-config
+            items:
+              - key: config.yaml
+                path: config.yaml
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-loki-svc
+spec:
+  selector:
+    app: selmag-loki
+  ports:
+    - port: 3100
+      name: http
+      targetPort: http

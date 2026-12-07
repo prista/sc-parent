@@ -50,8 +50,9 @@
 - Eureka: `defaultZone: http://selmag-eureka-server-svc:8761/eureka/`;
   межсервисные URI — Eureka service-id (`http://selmag-...`), **не** k8s Service;
 - пробы только `tcpSocket` на порт приложения (`/actuator/**` закрыт `SCOPE_metrics`);
-- tracing/OTLP export выключить (`management.tracing.export.enabled/otlp.enabled = false`),
-  `LOKI` не задавать (Loki/Tempo в кластере нет);
+- tracing/OTLP export выключить (`management.tracing.export.enabled/otlp.enabled = false`);
+  `LOKI=http://selmag-loki-svc:3100` задавать, если в сервисе есть Loki4j appender
+  (Loki уже в кластере, Tempo — нет);
 - init-контейнеры: `wait-for-db`; `wait-for-config-server` (curl `/selmag-<service>/cloudconfig,k8s`,
   grep по **значениям** — Config Server отвечает JSON); при OAuth-логине ещё `wait-for-keycloak`
   (`.well-known/openid-configuration`);
@@ -80,7 +81,8 @@ realm/configmap при необходимости, обнови документ
 ## Ограничения
 
 - Не менять бизнес-код, OAuth2-потоки, порты и `spring.application.name`.
-- Не добавлять `LOKI`, SBA или `keycloak.uri`, если сервис их не использует.
+- Не добавлять SBA или `keycloak.uri`, если сервис их не использует; `LOKI` — только
+  при наличии `Loki4jAppender` в `logback.xml`.
 - Не менять `docker-compose.yaml`, если образ и переменные уже подходят для k8s.
 - Не коммитить.
 
