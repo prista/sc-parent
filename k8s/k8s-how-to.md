@@ -68,6 +68,7 @@ docker pull victoriametrics/victoria-metrics:v1.158.0 && minikube image load vic
 docker pull victoriametrics/vmagent:v1.158.0          && minikube image load victoriametrics/vmagent:v1.158.0
 docker pull grafana/grafana:13.3.0                    && minikube image load grafana/grafana:13.3.0
 docker pull grafana/loki:3.6.20                       && minikube image load grafana/loki:3.6.20
+docker pull grafana/tempo:3.1.1                       && minikube image load grafana/tempo:3.1.1
 
 kubectl apply -f k8s/infrastructure/keycloak-realm-configmap.yaml
 kubectl apply -f k8s/infrastructure/keycloak.yaml
@@ -83,8 +84,9 @@ kubectl create secret generic selmag-victoria-metrics-client \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f k8s/infrastructure/vmagent.yaml
 kubectl apply -f k8s/infrastructure/loki.yaml
+kubectl apply -f k8s/infrastructure/tempo.yaml
 
-# Grafana: provisioning (datasource VM + Loki + JVM-дашборд) генерируется из config/grafana
+# Grafana: provisioning (datasource VM + Loki + Tempo + JVM-дашборд) генерируется из config/grafana
 kubectl create configmap selmag-grafana-config \
   --from-file=datasources.yml=config/grafana/k8s/datasources.yml \
   --from-file=dashboards.yml=config/grafana/provisioning/dashboards/dashboards.yml \
@@ -133,6 +135,12 @@ kubectl apply -f k8s/services/config-server-deployment.yaml
 kubectl rollout restart deployment/selmag-config-server-deployment
 kubectl rollout status deployment/selmag-config-server-deployment
 ```
+
+Правка любого файла из `config/cloud/**` (например, включение экспорта в Tempo) действует
+только после перегенерации этой ConfigMap и рестарта config-server. Приложения читают
+remote-конфиг при старте, поэтому после смены их k8s-профиля нужен ещё
+`kubectl rollout restart deployment/selmag-<service>-deployment` для каждого затронутого
+сервиса.
 
 ## 5. eureka-server
 
@@ -296,6 +304,7 @@ Grafana 13.3.0 (та же версия, что в `docker-compose.yaml`) раз�
     `config/grafana/k8s/datasources.yml`;
   - datasource **loki** — UID `loki` (на него ссылается панель логов),
     URL `http://selmag-loki-svc:3100`;
+  - datasource **tempo** — UID `tempo` (трейсы), URL `http://selmag-tempo-svc:3200`;
   - JVM-дашборд `jvm-micrometer` в папке `selmag` — общий
     `config/grafana/dashboards/jvm-micrometer.json`;
   - provider — общий `config/grafana/provisioning/dashboards/dashboards.yml`.
@@ -319,6 +328,7 @@ kubectl get pvc selmag-grafana-pvc             # Bound
 curl -s http://grafana.selmag.192.168.64.2.nip.io/api/health
 curl -s -u admin:admin http://grafana.selmag.192.168.64.2.nip.io/api/datasources/uid/prometheus/health
 curl -s -u admin:admin http://grafana.selmag.192.168.64.2.nip.io/api/datasources/uid/loki/health
+curl -s -u admin:admin http://grafana.selmag.192.168.64.2.nip.io/api/datasources/uid/tempo/health
 curl -s -u admin:admin 'http://grafana.selmag.192.168.64.2.nip.io/api/search?query=JVM'
 ```
 
@@ -360,5 +370,45 @@ curl -sG http://localhost:3100/loki/api/v1/query_range \
 В Grafana: JVM (Micrometer) → панель `logs loki`; `application` — например
 `selmag-manager-app`.
 
-Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app → api-gateway → feedback-service → customer-app → VictoriaMetrics/vmagent → Loki → Grafana.
+## 14. Tempo
+
+Трейсы собирает Tempo 3.1.1 (`k8s/infrastructure/tempo.yaml`): ConfigMap
+`selmag-tempo-config`, PVC `selmag-tempo-pvc` 1Gi, Deployment `selmag-tempo-deployment`,
+ClusterIP Service `selmag-tempo-svc` с портами `3200` (query API), `4317` (OTLP gRPC),
+`4318` (OTLP HTTP).
+
+- Конфиг: local storage в `/var/tempo` (`wal`/`blocks`), OTLP-приёмники на `0.0.0.0`,
+  retention 7 дней (`backend_worker.compaction.block_retention` — ключ Tempo 3.x),
+  reporting выключен, metrics generator нет.
+- Экспорт включается в k8s-профилях четырёх сервисов
+  (`config/cloud/selmag-{catalogue-service,manager-app,customer-app,feedback-service}/k8s/*.yml`):
+  `management.tracing.export.enabled: true`, `management.tracing.export.otlp.enabled: true`,
+  `management.opentelemetry.tracing.export.otlp.endpoint: http://selmag-tempo-svc:4318/v1/traces`,
+  `transport: http`. Sampling остаётся `0.1` из cloudconfig — трейсы редкие, для проверки
+  сгенерируйте несколько десятков запросов.
+- `api-gateway` не трассируется (нет OTel-стартера), `admin-server` в k8s не запускается.
+- `standard` — hostPath, `fsGroup` не применяется, UID образа `10001`, образ distroless:
+  initContainer `curlimages/curl` делает `chown -R 10001:0 /var/tempo`; `kubectl exec ... sh`
+  в Tempo не работает — только HTTP.
+- После правки `config/cloud/**` — перегенерация `selmag-config-server-config` (раздел 4),
+  рестарт config-server и перезапуск затронутых сервисов. После правки
+  `selmag-tempo-config` — `kubectl rollout restart deployment/selmag-tempo-deployment`.
+- Grafana → Explore → datasource `tempo`: Search по Service Name или TraceQL
+  `{resource.service.name="selmag-manager-app"}`. Экспортёр батчит ~5 с, Tempo индексирует
+  до минуты.
+
+Проверка:
+
+```bash
+kubectl get pod -l app=selmag-tempo            # 1/1 Running
+kubectl get pvc selmag-tempo-pvc               # Bound
+kubectl port-forward svc/selmag-tempo-svc 3200:3200
+# в другом терминале:
+curl -s http://localhost:3200/ready
+curl -s 'http://localhost:3200/api/search?limit=5'
+curl -sG http://localhost:3200/api/search \
+  --data-urlencode 'tags=service.name=selmag-manager-app'
+```
+
+Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app → api-gateway → feedback-service → customer-app → VictoriaMetrics/vmagent → Loki → Tempo → Grafana.
 

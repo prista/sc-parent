@@ -31,10 +31,17 @@ eureka:
       defaultZone: http://selmag-eureka-server-svc:8761/eureka/
 management:
   tracing:
-    # Tempo в кластере пока нет — спаны не экспортируем.
-    # Ключи валидны для Boot 4: management.tracing.enabled и
+    # Tempo уже в кластере: включаем экспорт. Валидные ключи Boot 4 —
+    # management.tracing.export.*; management.tracing.enabled и
     # management.opentelemetry.tracing.export.otlp.enabled не существуют.
     export:
-      enabled: false
+      enabled: true
       otlp:
-        enabled: false
+        enabled: true
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          # /v1/traces обязателен для transport: http
+          endpoint: http://selmag-tempo-svc:4318/v1/traces
+          transport: http

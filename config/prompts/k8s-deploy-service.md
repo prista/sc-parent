@@ -7,7 +7,8 @@
 
 В minikube (`vfkit`, containerd, ingress-nginx, node `192.168.64.2`) уже работают
 `keycloak` (NodePort 30082, `KC_HOSTNAME=http://keycloak.selmag.192.168.64.2.nip.io:30082`),
-`selmag-config-server`, `selmag-eureka-server`, `selmag-catalogue-service` и `selmag-manager-app`.
+`selmag-config-server`, `selmag-eureka-server`, `selmag-catalogue-service` и `selmag-manager-app`,
+а также мониторинг: VictoriaMetrics с vmagent, Grafana, Loki и Tempo.
 Эталонная реализация выката — `manager-app`: её манифесты, k8s-overlay и записи в
 `k8s/k8s-how-to.md` надо повторить, а не изобретать заново.
 
@@ -45,14 +46,16 @@
   `SPRING_CLOUD_CONFIG_URI=http://config:config-password@selmag-config-server-svc:8888`;
 - issuer-URI байт-в-байт = `KC_HOSTNAME`:
   `http://keycloak.selmag.<minikube-ip>.nip.io:30082/realms/selmag`;
-- в k8s-overlay — только отличия от cloudconfig (datasource, оба issuer, Eureka, tracing off);
+- в k8s-overlay — только отличия от cloudconfig (datasource, оба issuer, Eureka, tracing endpoint);
   креды, Keycloak-регистрация, SBA=false — из cloudconfig;
 - Eureka: `defaultZone: http://selmag-eureka-server-svc:8761/eureka/`;
   межсервисные URI — Eureka service-id (`http://selmag-...`), **не** k8s Service;
 - пробы только `tcpSocket` на порт приложения (`/actuator/**` закрыт `SCOPE_metrics`);
-- tracing/OTLP export выключить (`management.tracing.export.enabled/otlp.enabled = false`);
-  `LOKI=http://selmag-loki-svc:3100` задавать, если в сервисе есть Loki4j appender
-  (Loki уже в кластере, Tempo — нет);
+- tracing/OTLP export включить, если сервис трассируется:
+  `management.tracing.export.enabled: true`, `management.tracing.export.otlp.enabled: true`,
+  `management.opentelemetry.tracing.export.otlp.endpoint: http://selmag-tempo-svc:4318/v1/traces`,
+  `transport: http`; sampling оставить из cloudconfig. Loki и Tempo уже в кластере;
+  `LOKI=http://selmag-loki-svc:3100` задавать, если в сервисе есть Loki4j appender;
 - init-контейнеры: `wait-for-db`; `wait-for-config-server` (curl `/selmag-<service>/cloudconfig,k8s`,
   grep по **значениям** — Config Server отвечает JSON); при OAuth-логине ещё `wait-for-keycloak`
   (`.well-known/openid-configuration`);

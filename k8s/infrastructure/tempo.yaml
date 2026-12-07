@@ -1,0 +1,170 @@
+# Grafana Tempo для minikube: single binary, local storage на PVC.
+# Приложения шлют OTLP/HTTP на http://selmag-tempo-svc:4318/v1/traces
+# (management.opentelemetry.tracing.export.otlp.endpoint в k8s-оверлеях).
+# Grafana читает query API http://selmag-tempo-svc:3200.
+# Наружу не публикуем: у Tempo нет аутентификации — только ClusterIP и port-forward.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: selmag-tempo-config
+  labels:
+    app: selmag-tempo
+data:
+  tempo.yaml: |
+    stream_over_http_enabled: true
+
+    server:
+      http_listen_port: 3200
+      log_level: info
+
+    distributor:
+      receivers:
+        otlp:
+          protocols:
+            grpc:
+              # С Tempo 2.7 OTLP-приёмник по умолчанию слушает localhost,
+              # поэтому из других подов он был бы недоступен.
+              endpoint: 0.0.0.0:4317
+            http:
+              endpoint: 0.0.0.0:4318
+
+    storage:
+      trace:
+        backend: local
+        wal:
+          path: /var/tempo/wal
+        local:
+          path: /var/tempo/blocks
+
+    # Tempo 3: отдельного compactor больше нет, его роль выполняет backend-worker.
+    # Ключ `compactor.*` из Tempo 2 здесь не работает.
+    backend_worker:
+      compaction:
+        block_retention: 168h # 7 дней
+
+    usage_report:
+      reporting_enabled: false # minikube без доступа к stats.grafana.org
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: selmag-tempo-pvc
+  labels:
+    app: selmag-tempo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-tempo-deployment
+  labels:
+    app: selmag-tempo
+spec:
+  replicas: 1
+  # RWO-том: второй под не должен монтировать его одновременно
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: selmag-tempo
+  template:
+    metadata:
+      labels:
+        app: selmag-tempo
+    spec:
+      # Для CSI-провижионеров; на minikube-hostpath fsGroup не применяется — см. initContainer
+      securityContext:
+        fsGroup: 10001
+      initContainers:
+        # standard в minikube — k8s.io/minikube-hostpath, kubelet не чоунит hostPath-тома,
+        # а Tempo работает под UID 10001. Образ Tempo distroless (без /bin/sh),
+        # поэтому chown делаем уже загруженным curl-образом.
+        - name: fix-permissions
+          image: curlimages/curl:8.10.1
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command:
+            - sh
+            - -c
+            - chown -R 10001:0 /var/tempo
+          volumeMounts:
+            - name: data
+              mountPath: /var/tempo
+      containers:
+        - name: tempo
+          image: grafana/tempo:3.1.1
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 10001
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          # args заменяет Cmd образа; Entrypoint /tempo остаётся
+          args:
+            - -config.file=/etc/tempo/tempo.yaml
+          ports:
+            - containerPort: 3200
+              name: http
+            - containerPort: 4317
+              name: otlp-grpc
+            - containerPort: 4318
+              name: otlp-http
+          startupProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          # liveness намеренно не ставим: временная неготовность не должна вызывать рестарт
+          volumeMounts:
+            - name: data
+              mountPath: /var/tempo
+            - name: config
+              mountPath: /etc/tempo
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: selmag-tempo-pvc
+        - name: config
+          configMap:
+            name: selmag-tempo-config
+            items:
+              - key: tempo.yaml
+                path: tempo.yaml
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-tempo-svc
+spec:
+  selector:
+    app: selmag-tempo
+  ports:
+    - port: 3200
+      name: http
+      targetPort: http
+    - port: 4317
+      name: otlp-grpc
+      targetPort: otlp-grpc
+    - port: 4318
+      name: otlp-http
+      targetPort: otlp-http
