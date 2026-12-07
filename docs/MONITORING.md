@@ -269,8 +269,8 @@ curl -s -H 'Accept: application/json' http://127.0.0.1:8761/eureka/apps \
 
 ## Kubernetes: что уже работает в minikube
 
-Манифесты сервисов и VictoriaMetrics лежат в `k8s/`; Loki, Tempo и Grafana в кластер пока
-не перенесены. Ниже — что уже сделано и что осталось.
+Манифесты сервисов, VictoriaMetrics, vmagent и Grafana лежат в `k8s/`; Loki и Tempo в кластер
+пока не перенесены. Ниже — что уже сделано и что осталось.
 
 - **Метрики — push через vmagent.** Один центральный `vmagent` Deployment
   (`k8s/infrastructure/vmagent.yaml`) находит поды через `kubernetes_sd_configs`
@@ -279,13 +279,20 @@ curl -s -H 'Accept: application/json' http://127.0.0.1:8761/eureka/apps \
   `selmag-victoria-metrics-svc:8428/api/v1/write`. VM развёрнута из
   `k8s/infrastructure/victoria-metrics.yaml`, UI — `http://$(minikube ip):30428/vmui/`.
   Подробности и проверки — `k8s/k8s-how-to.md`, раздел 11.
-- **Адреса.** `host.docker.internal` исчезает: всё внутри кластера общается по Service DNS. Datasource'ы Grafana: `http://selmag-victoria-metrics-svc:8428`, `http://loki:3100`, `http://tempo:3200`. Приложения: `LOKI=http://loki:3100`, OTLP — `http://tempo:4318/v1/traces`. Между namespace используйте FQDN вида `loki.monitoring.svc.cluster.local`. `Access = Server` остаётся правильным.
+- **Grafana в кластере.** `k8s/infrastructure/grafana.yaml`: Deployment + PVC 1Gi + ClusterIP
+  Service + Ingress `http://grafana.selmag.192.168.64.2.nip.io` (вход `admin`/`admin`).
+  Provisioning — ConfigMap `selmag-grafana-config`: datasource **VictoriaMetrics** (UID
+  `prometheus`, `http://selmag-victoria-metrics-svc:8428`) и JVM-дашборд `jvm-micrometer`
+  в папке `selmag`. Конфиги берутся из `config/grafana/k8s/datasources.yml` (только VM) и
+  общих с compose `dashboards.yml` / `jvm-micrometer.json`. Панель `logs loki` пока с ошибкой —
+  Loki не задеплоен. Подробности — `k8s/k8s-how-to.md`, раздел 12.
+- **Адреса.** `host.docker.internal` исчезает: всё внутри кластера общается по Service DNS. Сейчас у Grafana провижинится только `http://selmag-victoria-metrics-svc:8428`; `http://loki:3100` и `http://tempo:3200` появятся вместе с Loki/Tempo. Приложения: `LOKI=http://loki:3100`, OTLP — `http://tempo:4318/v1/traces`. Между namespace используйте FQDN вида `loki.monitoring.svc.cluster.local`. `Access = Server` остаётся правильным.
 - **Keycloak.** Внутри кластера его порт — `8080`. Значение `iss` определяется `hostname` Keycloak, а `issuer-uri` всех сервисов должен совпадать с `iss` (обычно это внешний Ingress-URL). `token_url` для скрапа может ходить по внутреннему DNS. Вместо `start-dev` — `start` с базой данных.
 - **Скрапинг.** В кластере метрики собирает центральный `vmagent` (push): `kubernetes_sd_configs` с `role: pod`, фильтр по аннотациям `prometheus.io/scrape`, порт/путь из аннотаций, RBAC Role только на `pods` в `default`. Альтернативы — VictoriaMetrics Operator (`VMServiceScrape`) или sidecar `vmagent` в каждом поде (скрапит localhost, конфиг дублируется). Статические Service DNS-адреса корректны только при одной реплике.
 - **Probes.** Группы `/actuator/health/liveness` и `/actuator/health/readiness` есть, но в четырёх сервисах `/actuator/**` закрыт `SCOPE_metrics`, поэтому kubelet без токена получит 401. Варианты: `permitAll` только для health-групп, отдельный management-порт или TCP/exec-probe.
-- **Конфиги и секреты.** В k8s client secret клиента `victoria-metrics` лежит в Secret `selmag-victoria-metrics-client` (создаётся из `config/keycloak/import/realm-export.json`, в git не хранится) и подставляется в promscrape.yaml через `%{VM_CLIENT_SECRET}`. Остальное (Tempo, Loki-настройки, dashboard JSON) — в ConfigMap. Provisioning Grafana уже есть в `config/grafana/provisioning` и `config/grafana/dashboards` — datasource'ы и дашборд не нужно создавать руками.
-- **Хранение.** У VM в пилоте `emptyDir` — метрики теряются при пересоздании пода. Для постоянного стенда нужны PVC для VictoriaMetrics, Loki, Tempo и Grafana (или полный provisioning); для stateful-компонентов — StatefulSet и `ReadWriteOnce`; настроить retention.
+- **Конфиги и секреты.** В k8s client secret клиента `victoria-metrics` лежит в Secret `selmag-victoria-metrics-client` (создаётся из `config/keycloak/import/realm-export.json`, в git не хранится) и подставляется в promscrape.yaml через `%{VM_CLIENT_SECRET}`. Grafana provisioning собирается в ConfigMap `selmag-grafana-config` из `config/grafana/k8s/datasources.yml`, `config/grafana/provisioning/dashboards/dashboards.yml` и `config/grafana/dashboards/jvm-micrometer.json`. Остальное (Tempo, Loki-настройки) — в ConfigMap.
+- **Хранение.** У VM в пилоте `emptyDir` — метрики теряются при пересоздании пода. У Grafana уже PVC 1Gi (`selmag-grafana-pvc`, `standard`), поэтому `grafana.db` и смена пароля переживают пересоздание пода. Для постоянного стенда нужны PVC и для VictoriaMetrics, Loki, Tempo; для stateful-компонентов — StatefulSet и `ReadWriteOnce`; настроить retention.
 - **Приложения.** Сейчас адреса PostgreSQL, MongoDB, Keycloak, catalogue/feedback и admin-server прописаны как `localhost` в `application-standalone.yml`; для k8s нужен отдельный профиль или переменные окружения с Service DNS.
-- **Доступ.** Браузер — через Ingress или `kubectl port-forward svc/grafana 3000:3000`. В пилоте VM опубликована NodePort'ом `30428` только для локального minikube (`http://$(minikube ip):30428/vmui/`); в реальном кластере VictoriaMetrics, Loki и Tempo наружу не публиковать — у них нет аутентификации.
+- **Доступ.** Grafana — `http://grafana.selmag.192.168.64.2.nip.io` (Ingress) или `kubectl port-forward svc/selmag-grafana-svc 3000:3000`. VM опубликована NodePort'ом `30428` только для локального minikube (`http://$(minikube ip):30428/vmui/`); в реальном кластере VictoriaMetrics, Loki и Tempo наружу не публиковать — у них нет аутентификации.
 - **OTel Collector (опционально).** Deployment + Service между приложениями и Tempo: приложения шлют на `http://otel-collector:4318/v1/traces`, коллектор добавляет батчинг, ретраи и sampling. Каталог `config/otel-collector` пока пуст.
-- **Что не меняется.** Grafana остаётся единой точкой просмотра, datasource'ы всё так же `Access = Server`, модели данных (метрики/логи/трейсы) те же. `host.docker.internal` нужен только для компонентов, запущенных вне кластера (приложение или Grafana на хосте) — тогда используйте port-forward.
+- **Что не меняется.** Grafana остаётся единой точкой просмотра, datasource'ы всё так же `Access = Server`, модели данных (метрики/логи/трейсы) те же, а JSON JVM-дашборда общий для compose и k8s. `host.docker.internal` нужен только для компонентов, запущенных вне кластера (приложение или Grafana на хосте) — тогда используйте port-forward.

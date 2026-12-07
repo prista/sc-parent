@@ -1,0 +1,167 @@
+# Grafana для minikube.
+# Provisioning (datasource VictoriaMetrics + JVM-дашборд) приезжает из ConfigMap
+# selmag-grafana-config, состояние (grafana.db) — на PVC.
+# Ingress-хост и GF_SERVER_ROOT_URL зашивают minikube ip: менять вместе.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: selmag-grafana-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-grafana-deployment
+  labels:
+    app: selmag-grafana
+spec:
+  replicas: 1
+  # RWO-том: второй под не должен монтировать его одновременно
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: selmag-grafana
+  template:
+    metadata:
+      labels:
+        app: selmag-grafana
+    spec:
+      # Для CSI-провижионеров; на minikube-hostpath fsGroup не применяется — см. initContainer
+      securityContext:
+        fsGroup: 472
+      initContainers:
+        # standard в minikube — k8s.io/minikube-hostpath, kubelet не чоунит hostPath-тома,
+        # а Grafana работает под UID 472. Берём образ Grafana, чтобы не тянуть busybox.
+        - name: fix-permissions
+          image: grafana/grafana:13.3.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command:
+            - sh
+            - -c
+            - chown -R 472:0 /var/lib/grafana
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+      containers:
+        - name: grafana
+          image: grafana/grafana:13.3.0
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 472
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          ports:
+            - containerPort: 3000
+              name: http
+          env:
+            # редиректы и ссылки в UI должны указывать на ingress, а не на под
+            - name: GF_SERVER_ROOT_URL
+              value: http://grafana.selmag.192.168.64.2.nip.io/
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+            - name: GF_ANALYTICS_REPORTING_ENABLED
+              value: "false"
+            # minikube без доступа к grafana.com: убираем фоновые 451/ошибки
+            - name: GF_ANALYTICS_CHECK_FOR_UPDATES
+              value: "false"
+            - name: GF_PLUGINS_PREINSTALL_DISABLED
+              value: "true"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+            - name: grafana-datasources
+              mountPath: /etc/grafana/provisioning/datasources
+              readOnly: true
+            - name: grafana-dashboards-provider
+              mountPath: /etc/grafana/provisioning/dashboards
+              readOnly: true
+            - name: grafana-dashboards
+              mountPath: /etc/grafana/dashboards
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: selmag-grafana-pvc
+        # Один ConfigMap, но ключи раскладываем по разным каталогам через items:
+        # Grafana читает каждый каталог provisioning отдельно.
+        - name: grafana-datasources
+          configMap:
+            name: selmag-grafana-config
+            items:
+              - key: datasources.yml
+                path: datasources.yml
+        - name: grafana-dashboards-provider
+          configMap:
+            name: selmag-grafana-config
+            items:
+              - key: dashboards.yml
+                path: dashboards.yml
+        - name: grafana-dashboards
+          configMap:
+            name: selmag-grafana-config
+            items:
+              - key: jvm-micrometer.json
+                path: jvm-micrometer.json
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-grafana-svc
+spec:
+  selector:
+    app: selmag-grafana
+  ports:
+    - port: 3000
+      name: http
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: selmag-grafana-ingress
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: grafana.selmag.192.168.64.2.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: selmag-grafana-svc
+                port:
+                  name: http

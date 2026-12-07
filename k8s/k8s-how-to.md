@@ -66,6 +66,7 @@ docker pull quay.io/keycloak/keycloak:26.1.3 && minikube image load quay.io/keyc
 docker pull curlimages/curl:8.10.1           && minikube image load curlimages/curl:8.10.1
 docker pull victoriametrics/victoria-metrics:v1.158.0 && minikube image load victoriametrics/victoria-metrics:v1.158.0
 docker pull victoriametrics/vmagent:v1.158.0          && minikube image load victoriametrics/vmagent:v1.158.0
+docker pull grafana/grafana:13.3.0                    && minikube image load grafana/grafana:13.3.0
 
 kubectl apply -f k8s/infrastructure/keycloak-realm-configmap.yaml
 kubectl apply -f k8s/infrastructure/keycloak.yaml
@@ -80,6 +81,15 @@ kubectl create secret generic selmag-victoria-metrics-client \
   --from-literal=client-secret="$VM_CLIENT_SECRET" \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl apply -f k8s/infrastructure/vmagent.yaml
+
+# Grafana: provisioning (datasource VM + JVM-дашборд) генерируется из config/grafana
+kubectl create configmap selmag-grafana-config \
+  --from-file=datasources.yml=config/grafana/k8s/datasources.yml \
+  --from-file=dashboards.yml=config/grafana/provisioning/dashboards/dashboards.yml \
+  --from-file=jvm-micrometer.json=config/grafana/dashboards/jvm-micrometer.json \
+  --dry-run=client -o yaml > k8s/infrastructure/grafana-configmap.yaml
+kubectl apply -f k8s/infrastructure/grafana-configmap.yaml
+kubectl apply -f k8s/infrastructure/grafana.yaml
 ```
 
 Если менялся `config/keycloak/import/realm-export.json` (например, добавился redirect URI
@@ -271,5 +281,41 @@ UI: `http://$(minikube ip):30428/vmui/`.
 - альтернатива, если VM недоступна из подов, — sidecar `vmagent` в каждом поде
   (скрапит localhost и пушит сам), но тогда конфиг и контейнер дублируются на каждый сервис.
 
-Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app → api-gateway → feedback-service → customer-app.
+## 12. Grafana
+
+Grafana 13.3.0 (та же версия, что в `docker-compose.yaml`) развёрнута из
+`k8s/infrastructure/grafana.yaml`: PVC 1Gi, Deployment, ClusterIP Service и Ingress
+`grafana.selmag.192.168.64.2.nip.io`.
+
+- Вход: `admin` / `admin` — Grafana попросит сменить пароль; новый сохранится на PVC.
+- Provisioning из ConfigMap `selmag-grafana-config` (генерируется командой из раздела 3):
+  - datasource **VictoriaMetrics** — UID `prometheus` (на него ссылаются панели),
+    URL `http://selmag-victoria-metrics-svc:8428`; k8s-вариант лежит в
+    `config/grafana/k8s/datasources.yml`;
+  - JVM-дашборд `jvm-micrometer` в папке `selmag` — общий
+    `config/grafana/dashboards/jvm-micrometer.json`;
+  - provider — общий `config/grafana/provisioning/dashboards/dashboards.yml`.
+- Панель `logs loki` пока с ошибкой: Loki и datasource `loki` в кластер не задеплоены.
+- Состояние (`grafana.db`) — на PVC `selmag-grafana-pvc`. `standard` в minikube — hostPath,
+  `fsGroup` к нему не применяется, поэтому initContainer делает `chown 472:0`.
+
+После правки provisioning-файлов перегенерируйте ConfigMap (команда в разделе 3) и
+перезапустите Deployment — datasource'ы читаются только на старте:
+
+```bash
+kubectl apply -f k8s/infrastructure/grafana-configmap.yaml
+kubectl rollout restart deployment/selmag-grafana-deployment
+```
+
+Проверка:
+
+```bash
+kubectl get pod -l app=selmag-grafana          # 1/1 Running
+kubectl get pvc selmag-grafana-pvc             # Bound
+curl -s http://grafana.selmag.192.168.64.2.nip.io/api/health
+curl -s -u admin:admin http://grafana.selmag.192.168.64.2.nip.io/api/datasources/uid/prometheus/health
+curl -s -u admin:admin 'http://grafana.selmag.192.168.64.2.nip.io/api/search?query=JVM'
+```
+
+Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app → api-gateway → feedback-service → customer-app → VictoriaMetrics/vmagent → Grafana.
 

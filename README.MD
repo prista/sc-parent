@@ -38,6 +38,8 @@ docker compose ps
 - REST — через gateway по nip.io-хостам: `http://catalogue.api.sandbox.drm.com.127.0.0.1.nip.io:8086`, `http://feedback.api.sandbox.drm.com.127.0.0.1.nip.io:8086`.
 - Grafana `http://localhost:3000`: datasource'ы и JVM-дашборд поднимаются автоматически из `config/grafana/provisioning` и `config/grafana/dashboards` (стабильные UID `prometheus`/`loki`/`tempo`, URL'ы — имена сервисов: `http://victoria-metrics:8428`, `http://loki:3100`, `http://tempo:3200`). Ручное «Add new data source» нужно только при запуске Grafana через `docker run`.
 
+Для minikube та же Grafana 13.3.0 с JVM-дашбордом разворачивается из `k8s/infrastructure/grafana.yaml` (provisioned datasource только VictoriaMetrics, вход `http://grafana.selmag.192.168.64.2.nip.io`) — см. раздел 12 в `k8s/k8s-how-to.md`.
+
 **Docker-образ приложения.** Помимо инфраструктуры, в образ упаковывается и сам сервис: `spring-boot-maven-plugin` кладёт self-contained JAR в артефакт с классификатором `-exec`, а корневой `Dockerfile` распаковывает его через `jarmode=layertools` на слои. Сборка — в два шага (пример для `admin-server`):
 
 ```bash
