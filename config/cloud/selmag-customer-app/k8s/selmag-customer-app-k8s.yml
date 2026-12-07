@@ -1,0 +1,33 @@
+# k8s-профиль для minikube: только отличия от cloudconfig-базы
+# (config/cloud/selmag-customer-app/cloudconfig/selmag-customer-app-cloudconfig.yml).
+# Профили запускаются вместе: SPRING_PROFILES_ACTIVE=cloudconfig,k8s (k8s последний — он выигрывает).
+# 192.168.64.2 должен совпадать с `minikube ip` и KC_HOSTNAME из k8s/infrastructure/keycloak.yaml.
+server:
+  # ingress-nginx передаёт X-Forwarded-Host/Proto/Port: без framework-стратегии
+  # (для WebFlux — ForwardedHeaderTransformer) redirect_uri для OAuth строится
+  # от внутреннего адреса пода, и Keycloak отвергнет callback.
+  forward-headers-strategy: framework
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # issuer обязан совпадать с KC_HOSTNAME байт-в-байт
+          issuer-uri: http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag
+      client:
+        provider:
+          keycloak:
+            issuer-uri: http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag
+eureka:
+  client:
+    service-url:
+      defaultZone: http://selmag-eureka-server-svc:8761/eureka/
+management:
+  tracing:
+    # Tempo в кластере пока нет — спаны не экспортируем.
+    # Ключи валидны для Boot 4: management.tracing.enabled и
+    # management.opentelemetry.tracing.export.otlp.enabled не существуют.
+    export:
+      enabled: false
+      otlp:
+        enabled: false

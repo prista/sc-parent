@@ -1138,9 +1138,12 @@
       "clientAuthenticatorType": "client-secret",
       "secret": "vKR4vMsL2JtUMh9dN7adffMqY4Qn109m",
       "redirectUris": [
-        "/*"
+        "/*",
+        "http://customer.selmag.192.168.64.2.nip.io/*"
       ],
-      "webOrigins": [],
+      "webOrigins": [
+        "http://customer.selmag.192.168.64.2.nip.io"
+      ],
       "notBefore": 0,
       "bearerOnly": false,
       "consentRequired": false,
@@ -1257,10 +1260,13 @@
       "clientAuthenticatorType": "client-secret",
       "redirectUris": [
         "http://localhost:8084/swagger-ui/*",
-        "http://localhost:8084/webjars/swagger-ui/*"
+        "http://localhost:8084/webjars/swagger-ui/*",
+        "http://feedback.selmag.192.168.64.2.nip.io/swagger-ui/*",
+        "http://feedback.selmag.192.168.64.2.nip.io/webjars/swagger-ui/*"
       ],
       "webOrigins": [
-        "http://localhost:8084"
+        "http://localhost:8084",
+        "http://feedback.selmag.192.168.64.2.nip.io"
       ],
       "notBefore": 0,
       "bearerOnly": false,

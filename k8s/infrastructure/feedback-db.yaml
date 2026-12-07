@@ -1,0 +1,72 @@
+# MongoDB для feedback-service.
+# StatefulSet + headless Service + volumeClaimTemplates: у пода стабильное имя
+# (selmag-feedback-db-0) и собственный PVC, данные сохраняются между перезапусками.
+# Аутентификации нет — как у feedback-db в docker-compose.
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-feedback-db-svc
+spec:
+  clusterIP: None # headless: DNS-имя указывает на поды StatefulSet
+  selector:
+    app: selmag-feedback-db
+  ports:
+    - port: 27017
+      name: mongo
+      targetPort: mongo
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: selmag-feedback-db
+  labels:
+    app: selmag-feedback-db
+spec:
+  serviceName: selmag-feedback-db-svc
+  replicas: 1
+  selector:
+    matchLabels:
+      app: selmag-feedback-db
+  template:
+    metadata:
+      labels:
+        app: selmag-feedback-db
+    spec:
+      containers:
+        - name: mongo
+          image: mongo:8
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 27017
+              name: mongo
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "mongosh --quiet --eval 'db.adminCommand({ ping: 1 })'"]
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 20
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "mongosh --quiet --eval 'db.adminCommand({ ping: 1 })'"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: standard
+        resources:
+          requests:
+            storage: 1Gi

@@ -419,8 +419,9 @@ data:
     \     \"baseUrl\": \"\",\n      \"surrogateAuthRequired\": false,\n      \"enabled\":
     true,\n      \"alwaysDisplayInConsole\": false,\n      \"clientAuthenticatorType\":
     \"client-secret\",\n      \"secret\": \"vKR4vMsL2JtUMh9dN7adffMqY4Qn109m\",\n
-    \     \"redirectUris\": [\n        \"/*\"\n      ],\n      \"webOrigins\": [],\n
-    \     \"notBefore\": 0,\n      \"bearerOnly\": false,\n      \"consentRequired\":
+    \     \"redirectUris\": [\n        \"/*\",\n        \"http://customer.selmag.192.168.64.2.nip.io/*\"\n
+    \     ],\n      \"webOrigins\": [\n        \"http://customer.selmag.192.168.64.2.nip.io\"\n
+    \     ],\n      \"notBefore\": 0,\n      \"bearerOnly\": false,\n      \"consentRequired\":
     false,\n      \"standardFlowEnabled\": true,\n      \"implicitFlowEnabled\": false,\n
     \     \"directAccessGrantsEnabled\": false,\n      \"serviceAccountsEnabled\":
     true,\n      \"publicClient\": false,\n      \"frontchannelLogout\": true,\n      \"protocol\":
@@ -463,9 +464,10 @@ data:
     \     \"adminUrl\": \"http://localhost:8084/webjars/swagger-ui\",\n      \"baseUrl\":
     \"\",\n      \"surrogateAuthRequired\": false,\n      \"enabled\": true,\n      \"alwaysDisplayInConsole\":
     false,\n      \"clientAuthenticatorType\": \"client-secret\",\n      \"redirectUris\":
-    [\n        \"http://localhost:8084/swagger-ui/*\",\n        \"http://localhost:8084/webjars/swagger-ui/*\"\n
-    \     ],\n      \"webOrigins\": [\n        \"http://localhost:8084\"\n      ],\n
-    \     \"notBefore\": 0,\n      \"bearerOnly\": false,\n      \"consentRequired\":
+    [\n        \"http://localhost:8084/swagger-ui/*\",\n        \"http://localhost:8084/webjars/swagger-ui/*\",\n
+    \       \"http://feedback.selmag.192.168.64.2.nip.io/swagger-ui/*\",\n        \"http://feedback.selmag.192.168.64.2.nip.io/webjars/swagger-ui/*\"\n
+    \     ],\n      \"webOrigins\": [\n        \"http://localhost:8084\",\n        \"http://feedback.selmag.192.168.64.2.nip.io\"\n
+    \     ],\n      \"notBefore\": 0,\n      \"bearerOnly\": false,\n      \"consentRequired\":
     false,\n      \"standardFlowEnabled\": true,\n      \"implicitFlowEnabled\": false,\n
     \     \"directAccessGrantsEnabled\": false,\n      \"serviceAccountsEnabled\":
     false,\n      \"publicClient\": true,\n      \"frontchannelLogout\": true,\n      \"protocol\":

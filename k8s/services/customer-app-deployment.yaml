@@ -1,0 +1,122 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-customer-app-deployment
+  labels:
+    app: selmag-customer-app
+spec:
+  # сессии in-memory — один реплика
+  replicas: 1
+  selector:
+    matchLabels:
+      app: selmag-customer-app
+  template:
+    metadata:
+      labels:
+        app: selmag-customer-app
+    spec:
+      initContainers:
+        # spring.config.import: optional:configserver: не падает без сервера, а стартует
+        # с localhost-значениями и умирает позже. Ждём, пока config-server отдаст и базу
+        # (cloudconfig), и k8s-файл — это видно по маркерам из обоих файлов.
+        # Config Server отвечает JSON (ключи в кавычках), поэтому ищем значения, не имена ключей.
+        - name: wait-for-config-server
+          image: curlimages/curl:8.10.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              until body=$(curl -fsS -u config:config-password \
+                  'http://selmag-config-server-svc:8888/selmag-customer-app/cloudconfig,k8s') \
+                && echo "$body" | grep -q 'http://selmag-catalogue-service' \
+                && echo "$body" | grep -q 'selmag-eureka-server-svc'; do
+                echo 'waiting for config-server (cloudconfig+k8s for customer-app)...'
+                sleep 2
+              done
+        # Boot резолвит OIDC-метаданные (issuer-uri) при старте, а у Keycloak нет
+        # readiness probe: "pod Ready" может наступить раньше импорта realm.
+        - name: wait-for-keycloak
+          image: curlimages/curl:8.10.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              until curl -fsS \
+                  'http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag/.well-known/openid-configuration' \
+                | grep -q '"issuer"'; do
+                echo 'waiting for keycloak realm selmag...'
+                sleep 2
+              done
+      containers:
+        - name: selmag-customer-app
+          image: selmag/customer-app:26.1.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8083
+              name: http
+          env:
+            # cloudconfig — база из config-server, k8s — отличия кластера.
+            # Порядок важен: последний профиль выигрывает при конфликте ключей.
+            - name: SPRING_PROFILES_ACTIVE
+              value: cloudconfig,k8s
+            # URI резолвится config-клиентом на этапе spring.config.import (до загрузки
+            # k8s-профиля), поэтому живёт только здесь, а не в remote-конфиге.
+            - name: SPRING_CLOUD_CONFIG_URI
+              value: http://config:config-password@selmag-config-server-svc:8888
+            # issuer-uri, Eureka и tracing — в
+            # config/cloud/selmag-customer-app/{cloudconfig,k8s}/*.yml
+            - name: JAVA_OPTS
+              value: "-XX:MaxRAMPercentage=75"
+          # /actuator/** закрыт SCOPE_metrics (отдельная resource-server-цепочка @Order(0)),
+          # поэтому HTTP-пробы получили бы 401
+          startupProbe:
+            tcpSocket:
+              port: 8083
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 8083
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8083
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 1536Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-customer-app-svc
+spec:
+  selector:
+    app: selmag-customer-app
+  ports:
+    - port: 8083
+      name: http
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: selmag-customer-app-ingress
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: customer.selmag.192.168.64.2.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: selmag-customer-app-svc
+                port:
+                  name: http
