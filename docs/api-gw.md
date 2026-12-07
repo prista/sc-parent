@@ -80,3 +80,17 @@ Spring Cloud Gateway реализует API Gateway — единую точку 
 Проверено: `/actuator/prometheus` → `401` без токена, `403` без scope `metrics`, `200` с токеном; в выдаче есть `spring_cloud_gateway_requests_seconds_*` с метками `routeId`/`routeUri`.
 
 `api-gateway` — Spring Boot Admin client только в профиле `standalone` (клиент `api-gateway-metrics-client`, scope `metrics_server`; регистрация образца `feedback-service`). В `cloud` SBA выключен (`spring.boot.admin.client.enabled: false`), oauth2-регистрации для регистрации нет.
+
+## k8s (minikube)
+
+- Манифест `k8s/services/api-gateway-deployment.yaml`: Deployment (init-контейнеры `wait-for-config-server` и `wait-for-keycloak`; БД у гейтвея нет) + ClusterIP Service + один Ingress на два хоста.
+- k8s-overlay `config/cloud/selmag-api-gateway/k8s/selmag-api-gateway-k8s.yml`:
+  - маршруты переопределены на `Host=catalogue.api.selmag.192.168.64.2.nip.io` и `feedback.api.selmag.192.168.64.2.nip.io` **без порта**: за ingress (порт 80) браузер шлёт `Host` без порта, а `HostRoutePredicateFactory.includePort = true` сравнивает заголовок целиком;
+  - к маршрутам добавлен `PreserveHostHeader`: без него SCG подменяет `Host` адресом пода, springdoc строит из него server url, и Try-it-out в Swagger UI уходит на cluster IP, недоступный из браузера;
+  - ресурс-сервер `/actuator/**` получает nip.io-issuer Keycloak, Eureka — `http://selmag-eureka-server-svc:8761/eureka/`.
+- В Eureka гейтвей не регистрируется (`register-with-eureka: false`) — только читает реестр для `lb://`.
+- Публичные адреса: `http://catalogue.api.selmag.192.168.64.2.nip.io/...` и `http://feedback.api.selmag.192.168.64.2.nip.io/...`; Swagger UI `catalogue-service` — `http://catalogue.api.selmag.192.168.64.2.nip.io/swagger-ui/index.html`.
+- Для OAuth из Swagger UI через гейтвей клиенту `catalogue-service-swagger-ui` в `realm-export.json` добавлен redirect URI `http://catalogue.api.selmag.192.168.64.2.nip.io/swagger-ui/*` (web origins `+` уже покрывал origin).
+- `feedback-service` в k8s пока не выкачен: feedback-маршрут матчится, но отвечает `503`, пока в Eureka нет инстансов.
+- Проверено: без токена — `401` от `catalogue-service` (запрос дошёл через гейтвей), вход `j.daniels` / `password` в Swagger UI через гейтвей → GET `200`, POST `201`, DELETE `204`.
+- Запуск — `k8s/k8s-how-to.md`, раздел 8.

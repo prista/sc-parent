@@ -1,0 +1,41 @@
+# k8s-профиль для minikube: только отличия от cloudconfig-базы
+# (config/cloud/selmag-api-gateway/cloudconfig/selmag-api-gateway-cloudconfig.yml).
+# Профили запускаются вместе: SPRING_PROFILES_ACTIVE=cloudconfig,k8s (k8s последний — он выигрывает).
+# 192.168.64.2 должен совпадать с `minikube ip` и KC_HOSTNAME из k8s/infrastructure/keycloak.yaml.
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # Предикат Host в SCG 5.0 сравнивает заголовок вместе с портом. За ingress
+          # (порт 80) браузер шлёт Host без порта, поэтому локальные хосты
+          # ...127.0.0.1.nip.io:8086 здесь не сработают — переопределяем на nip.io-хосты
+          # ноды minikube без порта. Сами сервисы по-прежнему находятся через Eureka (lb://).
+          # PreserveHostHeader: без него SCG подменяет Host на адрес пода, и springdoc
+          # строит server url из него (Try-it-out в Swagger UI уходит на cluster IP,
+          # недоступный из браузера). С фильтром downstream видит исходный nip.io-хост.
+          routes:
+            - id: catalogue-service-route
+              uri: lb://selmag-catalogue-service
+              predicates:
+                - Host=catalogue.api.selmag.192.168.64.2.nip.io
+              filters:
+                - PreserveHostHeader
+            - id: feedback-service-route
+              uri: lb://selmag-feedback-service
+              predicates:
+                - Host=feedback.api.selmag.192.168.64.2.nip.io
+              filters:
+                - PreserveHostHeader
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # issuer обязан совпадать с KC_HOSTNAME байт-в-байт (цепочка /actuator/**)
+          issuer-uri: http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag
+eureka:
+  client:
+    service-url:
+      # гейтвей читает реестр для lb://, но сам не регистрируется
+      # (register-with-eureka: false — из cloudconfig-базы)
+      defaultZone: http://selmag-eureka-server-svc:8761/eureka/

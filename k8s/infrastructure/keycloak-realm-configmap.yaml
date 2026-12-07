@@ -396,17 +396,18 @@ data:
     \     \"adminUrl\": \"http://localhost:8081/swagger-ui/\",\n      \"baseUrl\":
     \"\",\n      \"surrogateAuthRequired\": false,\n      \"enabled\": true,\n      \"alwaysDisplayInConsole\":
     false,\n      \"clientAuthenticatorType\": \"client-secret\",\n      \"redirectUris\":
-    [\n        \"http://localhost:8081/swagger-ui/*\",\n        \"http://catalogue.selmag.192.168.64.2.nip.io/swagger-ui/*\"\n
-    \     ],\n      \"webOrigins\": [\n        \"+\"\n      ],\n      \"notBefore\":
-    0,\n      \"bearerOnly\": false,\n      \"consentRequired\": false,\n      \"standardFlowEnabled\":
-    true,\n      \"implicitFlowEnabled\": false,\n      \"directAccessGrantsEnabled\":
-    false,\n      \"serviceAccountsEnabled\": false,\n      \"publicClient\": true,\n
-    \     \"frontchannelLogout\": true,\n      \"protocol\": \"openid-connect\",\n
-    \     \"attributes\": {\n        \"realm_client\": \"false\",\n        \"oidc.ciba.grant.enabled\":
-    \"false\",\n        \"backchannel.logout.session.required\": \"true\",\n        \"frontchannel.logout.session.required\":
-    \"true\",\n        \"post.logout.redirect.uris\": \"+\",\n        \"oauth2.device.authorization.grant.enabled\":
-    \"false\",\n        \"display.on.consent.screen\": \"false\",\n        \"backchannel.logout.revoke.offline.tokens\":
-    \"false\"\n      },\n      \"authenticationFlowBindingOverrides\": {},\n      \"fullScopeAllowed\":
+    [\n        \"http://localhost:8081/swagger-ui/*\",\n        \"http://catalogue.selmag.192.168.64.2.nip.io/swagger-ui/*\",\n
+    \       \"http://catalogue.api.selmag.192.168.64.2.nip.io/swagger-ui/*\"\n      ],\n
+    \     \"webOrigins\": [\n        \"+\"\n      ],\n      \"notBefore\": 0,\n      \"bearerOnly\":
+    false,\n      \"consentRequired\": false,\n      \"standardFlowEnabled\": true,\n
+    \     \"implicitFlowEnabled\": false,\n      \"directAccessGrantsEnabled\": false,\n
+    \     \"serviceAccountsEnabled\": false,\n      \"publicClient\": true,\n      \"frontchannelLogout\":
+    true,\n      \"protocol\": \"openid-connect\",\n      \"attributes\": {\n        \"realm_client\":
+    \"false\",\n        \"oidc.ciba.grant.enabled\": \"false\",\n        \"backchannel.logout.session.required\":
+    \"true\",\n        \"frontchannel.logout.session.required\": \"true\",\n        \"post.logout.redirect.uris\":
+    \"+\",\n        \"oauth2.device.authorization.grant.enabled\": \"false\",\n        \"display.on.consent.screen\":
+    \"false\",\n        \"backchannel.logout.revoke.offline.tokens\": \"false\"\n
+    \     },\n      \"authenticationFlowBindingOverrides\": {},\n      \"fullScopeAllowed\":
     true,\n      \"nodeReRegistrationTimeout\": -1,\n      \"defaultClientScopes\":
     [\n        \"web-origins\",\n        \"acr\",\n        \"roles\",\n        \"profile\",\n
     \       \"basic\",\n        \"email\"\n      ],\n      \"optionalClientScopes\":

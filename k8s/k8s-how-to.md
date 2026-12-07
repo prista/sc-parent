@@ -48,8 +48,8 @@ minikube ssh -- free -h
 |---|---|
 | `config-server` | `standalone,native` |
 | `eureka-server` | `standalone` |
-| `catalogue-service`, `manager-app` | `cloudconfig,k8s` |
-| `customer-app`, `feedback-service`, `api-gateway` | `standalone` (пока не выкачены в k8s) |
+| `catalogue-service`, `manager-app`, `api-gateway` | `cloudconfig,k8s` |
+| `customer-app`, `feedback-service` | `standalone` (пока не выкачены в k8s) |
 | `keycloak` | — (`start-dev --import-realm`) |
 | `admin-server` | в k8s не запускаем |
 
@@ -93,6 +93,7 @@ minikube image load selmag/config-server:26.1.1
 
 kubectl create configmap selmag-config-server-config \
   --from-file=config/cloud/selmag-api-gateway/cloudconfig/selmag-api-gateway-cloudconfig.yml \
+  --from-file=config/cloud/selmag-api-gateway/k8s/selmag-api-gateway-k8s.yml \
   --from-file=config/cloud/selmag-catalogue-service/cloudconfig/selmag-catalogue-service-cloudconfig.yml \
   --from-file=config/cloud/selmag-catalogue-service/k8s/selmag-catalogue-service-k8s.yml \
   --from-file=config/cloud/selmag-customer-app/cloudconfig/selmag-customer-app-cloudconfig.yml \
@@ -141,4 +142,34 @@ Ingress-хост обязан быть в `redirectUris`/`webOrigins` клиен
 `realm-export.json` (см. раздел 3). `seed-data.sql` в кластере не запускается:
 аутентификация делегирована Keycloak, Flyway сам создаёт схему `user_management`.
 
-Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app.
+## 8. api-gateway
+
+```bash
+./mvnw -pl api-gateway -am clean package -DskipTests
+docker compose build api-gateway
+minikube image load selmag/api-gateway:26.1.1
+kubectl apply -f k8s/services/api-gateway-deployment.yaml
+kubectl rollout status deployment/selmag-api-gateway-deployment
+```
+
+Гейтвей — единственная публичная точка входа для REST; оба хоста ведут на него, а маршрут
+выбирается `Host`-предикатом:
+
+- `http://catalogue.api.selmag.192.168.64.2.nip.io/catalogue-api/products` — `catalogue-service`;
+- `http://feedback.api.selmag.192.168.64.2.nip.io/api/v1/feedback-api/...` — `feedback-service`
+  (появится, когда тот будет выкачен; до этого гейтвей отвечает `503` — маршрут есть, инстансов в Eureka нет);
+- Swagger UI: `http://catalogue.api.selmag.192.168.64.2.nip.io/swagger-ui/index.html`.
+
+`manager-app` и `customer-app` через гейтвей не ходят — у них свои ingress и login.
+
+У гейтвея нет БД, в Eureka он **не регистрируется** (entrypoint), но читает реестр для `lb://`.
+k8s-overlay `config/cloud/selmag-api-gateway/k8s/selmag-api-gateway-k8s.yml` переопределяет маршруты
+на nip.io-хосты **без порта** (за ingress порт 80) и добавляет `PreserveHostHeader`: без него
+SCG подменяет `Host` на адрес пода, springdoc строит из него server url, и Try-it-out в Swagger UI
+уходит на cluster IP. Клиенту `catalogue-service-swagger-ui` в `realm-export.json` добавлен redirect URI
+`http://catalogue.api.selmag.192.168.64.2.nip.io/swagger-ui/*`; после правки — перегенерация
+ConfigMap Keycloak и `rollout restart` (раздел 3). Проверено: без токена — `401` от downstream,
+вход `j.daniels` / `password` в Swagger UI через гейтвей → GET `200`, POST `201`, DELETE `204`.
+
+Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app → api-gateway.
+

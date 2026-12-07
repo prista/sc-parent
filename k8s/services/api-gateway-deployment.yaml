@@ -1,0 +1,132 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-api-gateway-deployment
+  labels:
+    app: selmag-api-gateway
+spec:
+  selector:
+    matchLabels:
+      app: selmag-api-gateway
+  template:
+    metadata:
+      labels:
+        app: selmag-api-gateway
+    spec:
+      initContainers:
+        # spring.config.import: optional:configserver: не падает без сервера, а стартует
+        # с localhost-значениями и умирает позже. Ждём, пока config-server отдаст и базу
+        # (cloudconfig), и k8s-файл — это видно по маркерам из обоих файлов.
+        # Config Server отвечает JSON (ключи в кавычках), поэтому ищем значения, не имена ключей.
+        - name: wait-for-config-server
+          image: curlimages/curl:8.10.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              until body=$(curl -fsS -u config:config-password \
+                  'http://selmag-config-server-svc:8888/selmag-api-gateway/cloudconfig,k8s') \
+                && echo "$body" | grep -q 'lb://selmag-catalogue-service' \
+                && echo "$body" | grep -q 'selmag-eureka-server-svc'; do
+                echo 'waiting for config-server (cloudconfig+k8s for api-gateway)...'
+                sleep 2
+              done
+        # Ресурс-сервер резолвит OIDC-метаданные (issuer-uri) при старте, а у Keycloak нет
+        # readiness probe: "pod Ready" может наступить раньше импорта realm.
+        - name: wait-for-keycloak
+          image: curlimages/curl:8.10.1
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              until curl -fsS \
+                  'http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag/.well-known/openid-configuration' \
+                | grep -q '"issuer"'; do
+                echo 'waiting for keycloak realm selmag...'
+                sleep 2
+              done
+      containers:
+        - name: selmag-api-gateway
+          image: selmag/api-gateway:26.1.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8086
+              name: http
+          env:
+            # cloudconfig — база из config-server, k8s — отличия кластера.
+            # Порядок важен: последний профиль выигрывает при конфликте ключей.
+            - name: SPRING_PROFILES_ACTIVE
+              value: cloudconfig,k8s
+            # URI резолвится config-клиентом на этапе spring.config.import (до загрузки
+            # k8s-профиля), поэтому живёт только здесь, а не в remote-конфиге.
+            - name: SPRING_CLOUD_CONFIG_URI
+              value: http://config:config-password@selmag-config-server-svc:8888
+            # маршруты, issuer-uri, eureka и SBA=false — в
+            # config/cloud/selmag-api-gateway/{cloudconfig,k8s}/*.yml
+            - name: JAVA_OPTS
+              value: "-XX:MaxRAMPercentage=75"
+          # /actuator/** закрыт SCOPE_metrics (resource-server-цепочка), поэтому
+          # HTTP-пробы получили бы 401
+          startupProbe:
+            tcpSocket:
+              port: 8086
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 8086
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8086
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 1536Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-api-gateway-svc
+spec:
+  selector:
+    app: selmag-api-gateway
+  ports:
+    - port: 8086
+      name: http
+      targetPort: http
+---
+# Гейтвей — единственная публичная точка входа для REST: оба хоста ведут на него,
+# маршрут внутри выбирается Host-предикатом (см. k8s-overlay).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: selmag-api-gateway-ingress
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: catalogue.api.selmag.192.168.64.2.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: selmag-api-gateway-svc
+                port:
+                  name: http
+    - host: feedback.api.selmag.192.168.64.2.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: selmag-api-gateway-svc
+                port:
+                  name: http
