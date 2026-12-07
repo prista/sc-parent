@@ -1,3 +1,5 @@
+# Метрики скрапит центральный vmagent (k8s/infrastructure/vmagent.yaml) через
+# kubernetes_sd_configs; этот под лишь помечен аннотациями prometheus.io/*.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -12,6 +14,10 @@ spec:
     metadata:
       labels:
         app: selmag-feedback-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8084"
+        prometheus.io/path: /actuator/prometheus
     spec:
       # не даём приложению уйти в CrashLoop, пока MongoDB не начнёт принимать соединения
       initContainers:

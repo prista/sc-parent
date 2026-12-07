@@ -64,12 +64,22 @@ docker pull postgres:17.4-alpine             && minikube image load postgres:17.
 docker pull mongo:8                          && minikube image load mongo:8
 docker pull quay.io/keycloak/keycloak:26.1.3 && minikube image load quay.io/keycloak/keycloak:26.1.3
 docker pull curlimages/curl:8.10.1           && minikube image load curlimages/curl:8.10.1
+docker pull victoriametrics/victoria-metrics:v1.158.0 && minikube image load victoriametrics/victoria-metrics:v1.158.0
+docker pull victoriametrics/vmagent:v1.158.0          && minikube image load victoriametrics/vmagent:v1.158.0
 
 kubectl apply -f k8s/infrastructure/keycloak-realm-configmap.yaml
 kubectl apply -f k8s/infrastructure/keycloak.yaml
 kubectl apply -f k8s/infrastructure/catalogue-db.yaml
 kubectl apply -f k8s/infrastructure/manager-db.yaml
 kubectl apply -f k8s/infrastructure/feedback-db.yaml
+kubectl apply -f k8s/infrastructure/victoria-metrics.yaml
+
+# секрет клиента victoria-metrics для vmagent: берём из realm export, в git не храним
+VM_CLIENT_SECRET=$(python3 -c "import json; print(next(c['secret'] for c in json.load(open('config/keycloak/import/realm-export.json'))['clients'] if c['clientId'] == 'victoria-metrics'))")
+kubectl create secret generic selmag-victoria-metrics-client \
+  --from-literal=client-secret="$VM_CLIENT_SECRET" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f k8s/infrastructure/vmagent.yaml
 ```
 
 Если менялся `config/keycloak/import/realm-export.json` (например, добавился redirect URI
@@ -205,7 +215,8 @@ Swagger UI: `http://feedback.selmag.192.168.64.2.nip.io/swagger-ui/index.html` (
 хардкодил localhost, теперь authorize/token URL приходят из этого свойства. REST доступен и
 через `http://feedback.api.selmag.192.168.64.2.nip.io/api/v1/feedback-api/...` (маршрут
 api-gateway оживает по регистрации в Eureka). SBA-клиент в k8s выключен (из cloudconfig),
-поэтому `feedback-service-metrics-client` не используется.
+поэтому `feedback-service-metrics-client` не используется. Метрики пода скрапит центральный
+`vmagent` по аннотациям `prometheus.io/*` (раздел 11).
 
 У гейтвея нет БД, в Eureka он **не регистрируется** (entrypoint), но читает реестр для `lb://`.
 k8s-overlay `config/cloud/selmag-api-gateway/k8s/selmag-api-gateway-k8s.yml` переопределяет маршруты
@@ -215,6 +226,50 @@ SCG подменяет `Host` на адрес пода, springdoc строит �
 `http://catalogue.api.selmag.192.168.64.2.nip.io/swagger-ui/*`; после правки — перегенерация
 ConfigMap Keycloak и `rollout restart` (раздел 3). Проверено: без токена — `401` от downstream,
 вход `j.daniels` / `password` в Swagger UI через гейтвей → GET `200`, POST `201`, DELETE `204`.
+
+## 11. Метрики: центральный vmagent → VictoriaMetrics (push)
+
+Метрики всех пяти сервисов собирает один `vmagent` Deployment
+(`k8s/infrastructure/vmagent.yaml`):
+
+- находит поды через `kubernetes_sd_configs` (`role: pod`, namespace `default`); RBAC Role
+  разрешает только `get/list/watch pods`;
+- скрапит только поды с аннотациями `prometheus.io/scrape: "true"`, порт и путь берёт из
+  `prometheus.io/port` и `prometheus.io/path` (проставлены в манифестах сервисов);
+- получает OAuth2-токен клиентом `victoria-metrics` (scope `metrics`) — `/actuator/**`
+  закрыт `SCOPE_metrics`;
+- пишет в `selmag-victoria-metrics-svc:8428/api/v1/write` (VM —
+  `k8s/infrastructure/victoria-metrics.yaml`, NodePort `30428`), буферизуя данные на диск
+  (`-remoteWrite.tmpDataPath`), если VM недоступна.
+
+Метки: `application` и `app` — из метки пода `app`, `pod` — имя пода, `namespace`;
+`instance` — имя сервиса (не IP и не имя пода, чтобы пересоздание подов не плодило новые
+значения в дашбордах). `pod` при rollout меняется — это неизбежно для pod-based discovery.
+
+Проверка:
+
+```bash
+kubectl get pods -l app=selmag-vmagent          # 1/1 Running
+kubectl port-forward svc/selmag-vmagent-svc 8429:8429 &
+curl -s localhost:8429/targets                  # job=selmag_services (5/5 up)
+curl -sG "http://$(minikube ip):30428/api/v1/query" \
+  --data-urlencode 'query=up{job="selmag_services"}'
+```
+
+UI: `http://$(minikube ip):30428/vmui/`.
+
+Важно: ConfigMap не подхватывается автоматически — после правки
+`selmag-vmagent-config` нужен `kubectl rollout restart deployment/selmag-vmagent-deployment`.
+Клиентский секрет — Secret `selmag-victoria-metrics-client` (создаётся командой из раздела 3,
+в манифестах его нет), подставляется в promscrape.yaml через `%{VM_CLIENT_SECRET}`.
+
+Ограничения демо:
+
+- `emptyDir` у VM и vmagent — метрики и буфер теряются при удалении пода;
+- Secret создаётся вручную из `realm-export.json`; в реальном проекте его выдаёт внешний
+  secret store;
+- альтернатива, если VM недоступна из подов, — sidecar `vmagent` в каждом поде
+  (скрапит localhost и пушит сам), но тогда конфиг и контейнер дублируются на каждый сервис.
 
 Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app → api-gateway → feedback-service → customer-app.
 

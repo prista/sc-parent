@@ -1,0 +1,71 @@
+# VictoriaMetrics для minikube — приёмник push-метрик от vmagent-сайдкаров.
+# В отличие от standalone-стенда (docs/MONITORING.md), здесь VM сама никого не скрапит:
+# каждый сервис несёт свой vmagent (см. k8s/services/feedback-service-deployment.yaml),
+# а VM только принимает remote write на /api/v1/write.
+# emptyDir — данные теряются при пересоздании пода VM; для демо этого достаточно.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-victoria-metrics-deployment
+  labels:
+    app: selmag-victoria-metrics
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: selmag-victoria-metrics
+  template:
+    metadata:
+      labels:
+        app: selmag-victoria-metrics
+    spec:
+      containers:
+        - name: victoria-metrics
+          image: victoriametrics/victoria-metrics:v1.158.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - -storageDataPath=/victoria-metrics-data
+            - -retentionPeriod=1w
+            - -httpListenAddr=:8428
+          ports:
+            - containerPort: 8428
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 20
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /victoria-metrics-data
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-victoria-metrics-svc
+spec:
+  # NodePort — чтобы Grafana/браузер на хосте видели VM по $(minikube ip):30428,
+  # как локальный сканер по 127.0.0.1:8428 в docs/MONITORING.md
+  type: NodePort
+  selector:
+    app: selmag-victoria-metrics
+  ports:
+    - port: 8428
+      nodePort: 30428
+      name: http
+      targetPort: http

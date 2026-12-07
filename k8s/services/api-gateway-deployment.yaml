@@ -12,6 +12,10 @@ spec:
     metadata:
       labels:
         app: selmag-api-gateway
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8086"
+        prometheus.io/path: /actuator/prometheus
     spec:
       initContainers:
         # spring.config.import: optional:configserver: не падает без сервера, а стартует

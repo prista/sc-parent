@@ -1,0 +1,165 @@
+# Центральный vmagent: один скрапер на весь кластер вместо сайдкара в каждом поде.
+# Находит поды через Kubernetes service discovery (role: pod) и берёт порт/путь из
+# аннотаций prometheus.io/*, которые проставлены в манифестах сервисов.
+# Метрики push'атся в VictoriaMetrics (k8s/infrastructure/victoria-metrics.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: selmag-vmagent
+---
+# vmagent читает только поды в default — остальные ресурсы ему не нужны.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: selmag-vmagent
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: selmag-vmagent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: selmag-vmagent
+subjects:
+  - kind: ServiceAccount
+    name: selmag-vmagent
+---
+# Secret `selmag-victoria-metrics-client` создаётся отдельно, а не из этого файла:
+# секреты в git не коммитим. Команда — в k8s/k8s-how-to.md, раздел 3.
+---
+# Секрет подставляется из env (VM_CLIENT_SECRET) через %{ENV_VAR}-подстановку
+# VictoriaMetrics, поэтому в ConfigMap его нет.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: selmag-vmagent-config
+data:
+  promscrape.yaml: |
+    global:
+      scrape_interval: 30s
+    scrape_configs:
+      - job_name: selmag_services
+        metrics_path: /actuator/prometheus # fallback, если нет аннотации prometheus.io/path
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [default]
+        relabel_configs:
+          # скрапим только поды с prometheus.io/scrape: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          # __address__ у role: pod — это IP без порта; порт берём из аннотации
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          # копируем только нужную метку пода (labelmap притащил бы ещё
+          # pod-template-hash, который меняется на каждом rollout)
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: replace
+            target_label: app
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: pod
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: replace
+            target_label: application
+          # instance намеренно стабильный (имя сервиса, а не IP/имя пода),
+          # чтобы пересоздание подов не плодило новые значения в дашбордах
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: replace
+            target_label: instance
+        oauth2:
+          client_id: victoria-metrics
+          client_secret: "%{VM_CLIENT_SECRET}"
+          token_url: http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag/protocol/openid-connect/token
+          scopes:
+            - metrics
+          endpoint_params:
+            grant_type: client_credentials
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-vmagent-deployment
+  labels:
+    app: selmag-vmagent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: selmag-vmagent
+  template:
+    metadata:
+      labels:
+        app: selmag-vmagent
+    spec:
+      serviceAccountName: selmag-vmagent
+      volumes:
+        - name: config
+          configMap:
+            name: selmag-vmagent-config
+        # буфер remote write; переживает рестарт контейнера, но не удаление пода
+        - name: buffer
+          emptyDir: {}
+      containers:
+        - name: vmagent
+          image: victoriametrics/vmagent:v1.158.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - -promscrape.config=/etc/vmagent/promscrape.yaml
+            - -remoteWrite.url=http://selmag-victoria-metrics-svc:8428/api/v1/write
+            - -remoteWrite.tmpDataPath=/var/lib/vmagent
+            - -remoteWrite.maxDiskUsagePerURL=600MiB # ниже 512MiB vmagent ругается и округляет
+          env:
+            - name: VM_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: selmag-victoria-metrics-client
+                  key: client-secret
+          ports:
+            - containerPort: 8429
+              name: http
+          volumeMounts:
+            - name: config
+              mountPath: /etc/vmagent
+              readOnly: true
+            - name: buffer
+              mountPath: /var/lib/vmagent
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+# Удобно для проверки /targets и /metrics из другого пода/через port-forward
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-vmagent-svc
+spec:
+  selector:
+    app: selmag-vmagent
+  ports:
+    - port: 8429
+      name: http
+      targetPort: http

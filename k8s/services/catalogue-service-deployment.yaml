@@ -12,6 +12,10 @@ spec:
     metadata:
       labels:
         app: selmag-catalogue-service
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: /actuator/prometheus
     spec:
       # не даём приложению уйти в CrashLoop, пока Postgres не начнёт принимать соединения
       initContainers:

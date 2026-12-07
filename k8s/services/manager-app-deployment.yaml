@@ -12,6 +12,10 @@ spec:
     metadata:
       labels:
         app: selmag-manager-app
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /actuator/prometheus
     spec:
       # не даём приложению уйти в CrashLoop, пока Postgres не начнёт принимать соединения
       initContainers:
