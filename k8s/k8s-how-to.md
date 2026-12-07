@@ -48,13 +48,15 @@ minikube ssh -- free -h
 |---|---|
 | `config-server` | `standalone,native` |
 | `eureka-server` | `standalone` |
-| `catalogue-service` | `cloudconfig,k8s` |
-| `manager-app`, `customer-app`, `feedback-service`, `api-gateway` | `standalone` (пока не выкачены в k8s) |
+| `catalogue-service`, `manager-app` | `cloudconfig,k8s` |
+| `customer-app`, `feedback-service`, `api-gateway` | `standalone` (пока не выкачены в k8s) |
 | `keycloak` | — (`start-dev --import-realm`) |
 | `admin-server` | в k8s не запускаем |
 
 `cloudconfig` включает config-клиент и приносит базу, `k8s` — только отличия кластера
 (datasource, оба issuer-URI, `keycloak.uri`, Eureka). Порядок важен: последний выигрывает.
+У `manager-app` k8s-профиль дополнительно задаёт `server.forward-headers-strategy: framework`,
+чтобы за ingress `redirect_uri` для OAuth строился от внешнего хоста.
 
 ## 3. Инфраструктура
 
@@ -66,6 +68,20 @@ docker pull curlimages/curl:8.10.1           && minikube image load curlimages/c
 kubectl apply -f k8s/infrastructure/keycloak-realm-configmap.yaml
 kubectl apply -f k8s/infrastructure/keycloak.yaml
 kubectl apply -f k8s/infrastructure/catalogue-db.yaml
+kubectl apply -f k8s/infrastructure/manager-db.yaml
+```
+
+Если менялся `config/keycloak/import/realm-export.json` (например, добавился redirect URI
+для нового ingress), ConfigMap надо перегенерировать и перезапустить Keycloak: H2 эфемерна,
+рестарт переимпортирует realm из ConfigMap.
+
+```bash
+kubectl create configmap selmag-keycloak-realm \
+  --from-file=config/keycloak/import/realm-export.json \
+  --dry-run=client -o yaml > k8s/infrastructure/keycloak-realm-configmap.yaml
+kubectl apply -f k8s/infrastructure/keycloak-realm-configmap.yaml
+kubectl rollout restart deployment/keycloak-deployment
+kubectl rollout status deployment/keycloak-deployment
 ```
 
 ## 4. config-server
@@ -82,10 +98,14 @@ kubectl create configmap selmag-config-server-config \
   --from-file=config/cloud/selmag-customer-app/cloudconfig/selmag-customer-app-cloudconfig.yml \
   --from-file=config/cloud/selmag-feedback-service/cloudconfig/selmag-feedback-service-cloudconfig.yml \
   --from-file=config/cloud/selmag-manager-app/cloudconfig/selmag-manager-app-cloudconfig.yml \
+  --from-file=config/cloud/selmag-manager-app/k8s/selmag-manager-app-k8s.yml \
   --dry-run=client -o yaml > k8s/infrastructure/config-server-configmap.yaml
 
 kubectl apply -f k8s/infrastructure/config-server-configmap.yaml
 kubectl apply -f k8s/services/config-server-deployment.yaml
+# том ConfigMap обновляется асинхронно — перезапуск гарантирует, что сервер отдаёт новый файл
+kubectl rollout restart deployment/selmag-config-server-deployment
+kubectl rollout status deployment/selmag-config-server-deployment
 ```
 
 ## 5. eureka-server
@@ -106,4 +126,19 @@ minikube image load selmag/catalogue-service:26.1.1
 kubectl apply -f k8s/services/catalogue-service-deployment.yaml
 ```
 
-Порядок: keycloak + БД → config-server → eureka-server → catalogue-service.
+## 7. manager-app
+
+```bash
+./mvnw -pl manager-app -am clean package -DskipTests
+docker compose build manager-app
+minikube image load selmag/manager-app:26.1.1
+kubectl apply -f k8s/services/manager-app-deployment.yaml
+kubectl rollout status deployment/selmag-manager-app-deployment
+```
+
+UI: `http://manager.selmag.192.168.64.2.nip.io/` (вход `j.dewar` / `password`).
+Ingress-хост обязан быть в `redirectUris`/`webOrigins` клиента `manager-app` в
+`realm-export.json` (см. раздел 3). `seed-data.sql` в кластере не запускается:
+аутентификация делегирована Keycloak, Flyway сам создаёт схему `user_management`.
+
+Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app.

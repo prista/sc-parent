@@ -1316,10 +1316,12 @@
       "clientAuthenticatorType": "client-secret",
       "secret": "GrMdYSYyh3L4Cl1tsVXFnHI2CrZonsfN",
       "redirectUris": [
-        "http://localhost:8080/*"
+        "http://localhost:8080/*",
+        "http://manager.selmag.192.168.64.2.nip.io/*"
       ],
       "webOrigins": [
-        "http://localhost:8080"
+        "http://localhost:8080",
+        "http://manager.selmag.192.168.64.2.nip.io"
       ],
       "notBefore": 0,
       "bearerOnly": false,

@@ -485,13 +485,14 @@ data:
     \     \"baseUrl\": \"\",\n      \"surrogateAuthRequired\": false,\n      \"enabled\":
     true,\n      \"alwaysDisplayInConsole\": false,\n      \"clientAuthenticatorType\":
     \"client-secret\",\n      \"secret\": \"GrMdYSYyh3L4Cl1tsVXFnHI2CrZonsfN\",\n
-    \     \"redirectUris\": [\n        \"http://localhost:8080/*\"\n      ],\n      \"webOrigins\":
-    [\n        \"http://localhost:8080\"\n      ],\n      \"notBefore\": 0,\n      \"bearerOnly\":
-    false,\n      \"consentRequired\": false,\n      \"standardFlowEnabled\": true,\n
-    \     \"implicitFlowEnabled\": false,\n      \"directAccessGrantsEnabled\": false,\n
-    \     \"serviceAccountsEnabled\": true,\n      \"publicClient\": false,\n      \"frontchannelLogout\":
-    true,\n      \"protocol\": \"openid-connect\",\n      \"attributes\": {\n        \"realm_client\":
-    \"false\",\n        \"oidc.ciba.grant.enabled\": \"false\",\n        \"client.secret.creation.time\":
+    \     \"redirectUris\": [\n        \"http://localhost:8080/*\",\n        \"http://manager.selmag.192.168.64.2.nip.io/*\"\n
+    \     ],\n      \"webOrigins\": [\n        \"http://localhost:8080\",\n        \"http://manager.selmag.192.168.64.2.nip.io\"\n
+    \     ],\n      \"notBefore\": 0,\n      \"bearerOnly\": false,\n      \"consentRequired\":
+    false,\n      \"standardFlowEnabled\": true,\n      \"implicitFlowEnabled\": false,\n
+    \     \"directAccessGrantsEnabled\": false,\n      \"serviceAccountsEnabled\":
+    true,\n      \"publicClient\": false,\n      \"frontchannelLogout\": true,\n      \"protocol\":
+    \"openid-connect\",\n      \"attributes\": {\n        \"realm_client\": \"false\",\n
+    \       \"oidc.ciba.grant.enabled\": \"false\",\n        \"client.secret.creation.time\":
     \"1787738195\",\n        \"backchannel.logout.session.required\": \"true\",\n
     \       \"post.logout.redirect.uris\": \"+\",\n        \"oauth2.device.authorization.grant.enabled\":
     \"false\",\n        \"backchannel.logout.revoke.offline.tokens\": \"false\"\n

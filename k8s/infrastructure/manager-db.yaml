@@ -1,0 +1,81 @@
+# PostgreSQL для manager-app.
+# StatefulSet + headless Service + volumeClaimTemplates: у пода стабильное имя
+# (selmag-manager-db-0) и собственный PVC, данные сохраняются между перезапусками.
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-manager-db-svc
+spec:
+  clusterIP: None # headless: DNS-имя указывает на поды StatefulSet
+  selector:
+    app: selmag-manager-db
+  ports:
+    - port: 5432
+      name: postgres
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: selmag-manager-db
+  labels:
+    app: selmag-manager-db
+spec:
+  serviceName: selmag-manager-db-svc
+  replicas: 1
+  selector:
+    matchLabels:
+      app: selmag-manager-db
+  template:
+    metadata:
+      labels:
+        app: selmag-manager-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:17.4-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5432
+              name: postgres
+          env:
+            - name: POSTGRES_DB
+              value: manager
+            - name: POSTGRES_USER
+              value: manager
+            - name: POSTGRES_PASSWORD
+              value: manager
+            # подкаталог: volume может оказаться непустым (например, lost+found)
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U manager -d manager -h 127.0.0.1"]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 20
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U manager -d manager -h 127.0.0.1"]
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: standard
+        resources:
+          requests:
+            storage: 1Gi
