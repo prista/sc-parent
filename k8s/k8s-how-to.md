@@ -175,27 +175,7 @@ Ingress-хост обязан быть в `redirectUris`/`webOrigins` клиен
 `realm-export.json` (см. раздел 3). `seed-data.sql` в кластере не запускается:
 аутентификация делегирована Keycloak, Flyway сам создаёт схему `user_management`.
 
-## 8. api-gateway
-
-```bash
-./mvnw -pl api-gateway -am clean package -DskipTests
-docker compose build api-gateway
-minikube image load selmag/api-gateway:26.1.1
-kubectl apply -f k8s/services/api-gateway-deployment.yaml
-kubectl rollout status deployment/selmag-api-gateway-deployment
-```
-
-Гейтвей — единственная публичная точка входа для REST; оба хоста ведут на него, а маршрут
-выбирается `Host`-предикатом:
-
-- `http://catalogue.api.selmag.192.168.64.2.nip.io/catalogue-api/products` — `catalogue-service`;
-- `http://feedback.api.selmag.192.168.64.2.nip.io/api/v1/feedback-api/...` — `feedback-service`
-  (после его выката, раздел 10; до этого гейтвей отвечает `503` — маршрут есть, инстансов в Eureka нет);
-- Swagger UI: `http://catalogue.api.selmag.192.168.64.2.nip.io/swagger-ui/index.html`.
-
-`manager-app` и `customer-app` через гейтвей не ходят — у них свои ingress и login.
-
-## 9. customer-app
+## 8. customer-app
 
 ```bash
 ./mvnw -pl customer-app -am clean package -DskipTests
@@ -216,7 +196,7 @@ WebFlux строил `redirect_uri` от внешнего хоста (для р�
 `customer-app` ходит в `feedback-service` за избранным и отзывами: страница товара и избранное
 работают после выката `feedback-service` (раздел 10).
 
-## 10. feedback-service
+## 9. feedback-service
 
 MongoDB поднимается из `k8s/infrastructure/feedback-db.yaml` (раздел 3).
 
@@ -247,7 +227,7 @@ SCG подменяет `Host` на адрес пода, springdoc строит �
 ConfigMap Keycloak и `rollout restart` (раздел 3). Проверено: без токена — `401` от downstream,
 вход `j.daniels` / `password` в Swagger UI через гейтвей → GET `200`, POST `201`, DELETE `204`.
 
-## 11. Метрики: центральный vmagent → VictoriaMetrics (push)
+## 10. Метрики: центральный vmagent → VictoriaMetrics (push)
 
 Метрики всех пяти сервисов собирает один `vmagent` Deployment
 (`k8s/infrastructure/vmagent.yaml`):
@@ -291,7 +271,7 @@ UI: `http://$(minikube ip):30428/vmui/`.
 - альтернатива, если VM недоступна из подов, — sidecar `vmagent` в каждом поде
   (скрапит localhost и пушит сам), но тогда конфиг и контейнер дублируются на каждый сервис.
 
-## 12. Grafana
+## 11. Grafana
 
 Grafana 13.3.0 (та же версия, что в `docker-compose.yaml`) развёрнута из
 `k8s/infrastructure/grafana.yaml`: PVC 1Gi, Deployment, ClusterIP Service и Ingress
@@ -332,7 +312,7 @@ curl -s -u admin:admin http://grafana.selmag.192.168.64.2.nip.io/api/datasources
 curl -s -u admin:admin 'http://grafana.selmag.192.168.64.2.nip.io/api/search?query=JVM'
 ```
 
-## 13. Loki
+## 12. Loki
 
 Логи приложений собирает Loki 3.6.20 (`k8s/infrastructure/loki.yaml`): ConfigMap
 `selmag-loki-config`, PVC `selmag-loki-pvc` 1Gi, Deployment `selmag-loki-deployment`
@@ -370,7 +350,7 @@ curl -sG http://localhost:3100/loki/api/v1/query_range \
 В Grafana: JVM (Micrometer) → панель `logs loki`; `application` — например
 `selmag-manager-app`.
 
-## 14. Tempo
+## 13. Tempo
 
 Трейсы собирает Tempo 3.1.1 (`k8s/infrastructure/tempo.yaml`): ConfigMap
 `selmag-tempo-config`, PVC `selmag-tempo-pvc` 1Gi, Deployment `selmag-tempo-deployment`,
@@ -408,6 +388,12 @@ curl -s http://localhost:3200/ready
 curl -s 'http://localhost:3200/api/search?limit=5'
 curl -sG http://localhost:3200/api/search \
   --data-urlencode 'tags=service.name=selmag-manager-app'
+```
+
+## 14. Удаление сервисов (if exist)
+
+```bash
+kubectl delete -f k8s/services/unused/api-gateway-deployment.yaml
 ```
 
 Порядок: keycloak + БД → config-server → eureka-server → catalogue-service → manager-app → api-gateway → feedback-service → customer-app → VictoriaMetrics/vmagent → Loki → Tempo → Grafana.

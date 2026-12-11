@@ -5,6 +5,7 @@ metadata:
   labels:
     app: selmag-catalogue-service
 spec:
+  replicas: 3
   selector:
     matchLabels:
       app: selmag-catalogue-service
@@ -94,6 +95,7 @@ metadata:
 spec:
   selector:
     app: selmag-catalogue-service
+  type: ClusterIP
   ports:
     - port: 8081
       name: http

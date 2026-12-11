@@ -111,6 +111,7 @@ metadata:
 spec:
   selector:
     app: selmag-manager-app
+  type: ClusterIP
   ports:
     - port: 8080
       name: http

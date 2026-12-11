@@ -83,7 +83,7 @@ Spring Cloud Gateway реализует API Gateway — единую точку 
 
 ## k8s (minikube)
 
-- Манифест `k8s/services/api-gateway-deployment.yaml`: Deployment (init-контейнеры `wait-for-config-server` и `wait-for-keycloak`; БД у гейтвея нет) + ClusterIP Service + один Ingress на два хоста.
+- Манифест `../k8s/services/unused/api-gateway-deployment.yaml`: Deployment (init-контейнеры `wait-for-config-server` и `wait-for-keycloak`; БД у гейтвея нет) + ClusterIP Service + один Ingress на два хоста.
 - k8s-overlay `config/cloud/selmag-api-gateway/k8s/selmag-api-gateway-k8s.yml`:
   - маршруты переопределены на `Host=catalogue.api.selmag.192.168.64.2.nip.io` и `feedback.api.selmag.192.168.64.2.nip.io` **без порта**: за ingress (порт 80) браузер шлёт `Host` без порта, а `HostRoutePredicateFactory.includePort = true` сравнивает заголовок целиком;
   - к маршрутам добавлен `PreserveHostHeader`: без него SCG подменяет `Host` адресом пода, springdoc строит из него server url, и Try-it-out в Swagger UI уходит на cluster IP, недоступный из браузера;
