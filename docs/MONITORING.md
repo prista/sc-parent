@@ -274,11 +274,11 @@ curl -s -H 'Accept: application/json' http://127.0.0.1:8761/eureka/apps \
 
 - **Метрики — push через vmagent.** Один центральный `vmagent` Deployment
   (`k8s/infrastructure/vmagent.yaml`) находит поды через `kubernetes_sd_configs`
-  (`role: pod`), скрапит аннотированные `prometheus.io/*` поды всех пяти сервисов,
+  (`role: pod`), скрапит аннотированные `prometheus.io/*` поды всех четырёх сервисов,
   получает токен клиентом `victoria-metrics` и пишет в
   `selmag-victoria-metrics-svc:8428/api/v1/write`. VM развёрнута из
   `k8s/infrastructure/victoria-metrics.yaml`, UI — `http://$(minikube ip):30428/vmui/`.
-  Подробности и проверки — `k8s/k8s-how-to.md`, раздел 11.
+  Подробности и проверки — `k8s/k8s-how-to.md`, раздел 9.
 - **Grafana в кластере.** `k8s/infrastructure/grafana.yaml`: Deployment + PVC 1Gi + ClusterIP
   Service + Ingress `http://grafana.selmag.192.168.64.2.nip.io` (вход `admin`/`admin`).
   Provisioning — ConfigMap `selmag-grafana-config`: datasource'ы **VictoriaMetrics** (UID
@@ -287,21 +287,21 @@ curl -s -H 'Accept: application/json' http://127.0.0.1:8761/eureka/apps \
   `http://selmag-tempo-svc:3200`), а также JVM-дашборд `jvm-micrometer` в папке `selmag`.
   Конфиги берутся из `config/grafana/k8s/datasources.yml` (VM + Loki + Tempo) и общих
   с compose `dashboards.yml` / `jvm-micrometer.json`. Панель `logs loki` работает.
-  Подробности — `k8s/k8s-how-to.md`, разделы 12–14.
+  Подробности — `k8s/k8s-how-to.md`, разделы 10–12.
 - **Логи в Loki.** `k8s/infrastructure/loki.yaml`: Deployment + PVC 1Gi + ClusterIP
   `selmag-loki-svc:3100`; конфиг в ConfigMap `selmag-loki-config` (filesystem storage,
-  schema v13, retention 7 дней). Пять манифестов сервисов задают
+  schema v13, retention 7 дней). Четыре манифеста сервисов задают
   `LOKI=http://selmag-loki-svc:3100`, поэтому `Loki4jAppender` шлёт логи с метками
   `app`/`host`/`level`; `host` — имя пода. Батч уходит раз в 60 с. Подробности —
-  `k8s/k8s-how-to.md`, раздел 13.
+  `k8s/k8s-how-to.md`, раздел 11.
 - **Трейсы в Tempo.** `k8s/infrastructure/tempo.yaml`: Deployment + PVC 1Gi + ClusterIP
   `selmag-tempo-svc` (3200 query API, 4317 OTLP gRPC, 4318 OTLP HTTP); конфиг в ConfigMap
   `selmag-tempo-config` (local storage `/var/tempo`, retention 7 дней через
   `backend_worker.compaction.block_retention`, без metrics generator). Четыре k8s-оверлея
   (`config/cloud/*/k8s/*.yml`) включают экспорт на
-  `http://selmag-tempo-svc:4318/v1/traces`; `api-gateway` не трассируется. Sampling — `0.1`,
+  `http://selmag-tempo-svc:4318/v1/traces`. Sampling — `0.1`,
   трейсы редкие. Экспортёр батчит ~5 с, Tempo индексирует до минуты. Подробности —
-  `k8s/k8s-how-to.md`, раздел 14.
+  `k8s/k8s-how-to.md`, раздел 12.
 - **Адреса.** `host.docker.internal` исчезает: всё внутри кластера общается по Service DNS. У Grafana провижинятся `http://selmag-victoria-metrics-svc:8428`, `http://selmag-loki-svc:3100` и `http://selmag-tempo-svc:3200`. Приложения: `LOKI=http://selmag-loki-svc:3100`, OTLP — `http://selmag-tempo-svc:4318/v1/traces`. Между namespace используйте FQDN вида `loki.monitoring.svc.cluster.local`. `Access = Server` остаётся правильным.
 - **Keycloak.** Внутри кластера его порт — `8080`. Значение `iss` определяется `hostname` Keycloak, а `issuer-uri` всех сервисов должен совпадать с `iss` (обычно это внешний Ingress-URL). `token_url` для скрапа может ходить по внутреннему DNS. Вместо `start-dev` — `start` с базой данных.
 - **Скрапинг.** В кластере метрики собирает центральный `vmagent` (push): `kubernetes_sd_configs` с `role: pod`, фильтр по аннотациям `prometheus.io/scrape`, порт/путь из аннотаций, RBAC Role только на `pods` в `default`. Альтернативы — VictoriaMetrics Operator (`VMServiceScrape`) или sidecar `vmagent` в каждом поде (скрапит localhost, конфиг дублируется). Статические Service DNS-адреса корректны только при одной реплике.

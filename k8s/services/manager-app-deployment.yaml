@@ -75,13 +75,21 @@ spec:
             # k8s-профиля), поэтому живёт только здесь, а не в remote-конфиге.
             - name: SPRING_CLOUD_CONFIG_URI
               value: http://config:config-password@selmag-config-server-svc:8888
-            # datasource, оба issuer, eureka и tracing — в
+            # datasource, оба issuer и tracing — в
             # config/cloud/selmag-manager-app/{cloudconfig,k8s}/*.yml
             - name: JAVA_OPTS
               value: "-XX:MaxRAMPercentage=75"
             # Loki4j appender включается только при заданном LOKI (см. logback.xml)
             - name: LOKI
               value: http://selmag-loki-svc:3100
+            # Eureka в minikube не разворачивается: выключаем реестр и клиентский
+            # load balancing, а catalogue ищем напрямую по k8s Service DNS.
+            - name: EUREKA_CLIENT_ENABLED
+              value: "false"
+            - name: SPRING_CLOUD_LOADBALANCER_ENABLED
+              value: "false"
+            - name: SELMAG_SERVICES_CATALOGUE_URI
+              value: http://selmag-catalogue-service-svc:8081
           # /actuator/** закрыт SCOPE_metrics (отдельная resource-server-цепочка @Order(0)),
           # поэтому HTTP-пробы получили бы 401
           startupProbe:

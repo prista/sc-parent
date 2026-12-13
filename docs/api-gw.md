@@ -83,6 +83,9 @@ Spring Cloud Gateway реализует API Gateway — единую точку 
 
 ## k8s (minikube)
 
+- В minikube не разворачиваются ни гейтвей, ни Eureka: их манифесты лежат в
+  `../k8s/services/unused/`, а четыре бизнес-сервиса общаются напрямую по Kubernetes
+  Service DNS. Описанный ниже k8s-оверлей оставлен только для справки и локального режима.
 - Манифест `../k8s/services/unused/api-gateway-deployment.yaml`: Deployment (init-контейнеры `wait-for-config-server` и `wait-for-keycloak`; БД у гейтвея нет) + ClusterIP Service + один Ingress на два хоста.
 - k8s-overlay `config/cloud/selmag-api-gateway/k8s/selmag-api-gateway-k8s.yml`:
   - маршруты переопределены на `Host=catalogue.api.selmag.192.168.64.2.nip.io` и `feedback.api.selmag.192.168.64.2.nip.io` **без порта**: за ingress (порт 80) браузер шлёт `Host` без порта, а `HostRoutePredicateFactory.includePort = true` сравнивает заголовок целиком;

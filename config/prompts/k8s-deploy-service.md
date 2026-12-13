@@ -7,7 +7,7 @@
 
 В minikube (`vfkit`, containerd, ingress-nginx, node `192.168.64.2`) уже работают
 `keycloak` (NodePort 30082, `KC_HOSTNAME=http://keycloak.selmag.192.168.64.2.nip.io:30082`),
-`selmag-config-server`, `selmag-eureka-server`, `selmag-catalogue-service` и `selmag-manager-app`,
+`selmag-config-server`, `selmag-catalogue-service` и `selmag-manager-app`,
 а также мониторинг: VictoriaMetrics с vmagent, Grafana, Loki и Tempo.
 Эталонная реализация выката — `manager-app`: её манифесты, k8s-overlay и записи в
 `k8s/k8s-how-to.md` надо повторить, а не изобретать заново.
@@ -46,10 +46,12 @@
   `SPRING_CLOUD_CONFIG_URI=http://config:config-password@selmag-config-server-svc:8888`;
 - issuer-URI байт-в-байт = `KC_HOSTNAME`:
   `http://keycloak.selmag.<minikube-ip>.nip.io:30082/realms/selmag`;
-- в k8s-overlay — только отличия от cloudconfig (datasource, оба issuer, Eureka, tracing endpoint);
+- в k8s-overlay — только отличия от cloudconfig (datasource, оба issuer, tracing endpoint);
   креды, Keycloak-регистрация, SBA=false — из cloudconfig;
-- Eureka: `defaultZone: http://selmag-eureka-server-svc:8761/eureka/`;
-  межсервисные URI — Eureka service-id (`http://selmag-...`), **не** k8s Service;
+- Eureka в k8s не разворачивается: в Deployment задать `EUREKA_CLIENT_ENABLED=false` и
+  `SPRING_CLOUD_LOADBALANCER_ENABLED=false`;
+  межсервисные URI — прямые адреса k8s Service
+  (`SELMAG_SERVICES_CATALOGUE_URI=http://selmag-<service>-svc:<port>`), **не** Eureka service-id;
 - пробы только `tcpSocket` на порт приложения (`/actuator/**` закрыт `SCOPE_metrics`);
 - tracing/OTLP export включить, если сервис трассируется:
   `management.tracing.export.enabled: true`, `management.tracing.export.otlp.enabled: true`,
@@ -76,7 +78,7 @@
 Манифест(ы) в `k8s/`, k8s-overlay в `config/cloud/selmag-<service>/k8s/`, правки
 realm/configmap при необходимости, обнови документацию. Собери образ, выкати и докажи:
 
-- pod Running, `SELMAG-<SERVICE>` UP в Eureka, config-server отдаёт k8s-значения;
+- pod Running, config-server отдаёт k8s-значения, в логах нет попыток регистрации в Eureka;
 - для UI — 302 на Keycloak с правильным `redirect_uri`, затем реальный вход через Playwright
   и успешный вызов зависимого сервиса (например, список товаров и создание/удаление товара);
 - при наличии БД — Flyway history и схема.

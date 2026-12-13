@@ -34,7 +34,7 @@ spec:
               until body=$(curl -fsS -u config:config-password \
                   'http://selmag-config-server-svc:8888/selmag-customer-app/cloudconfig,k8s') \
                 && echo "$body" | grep -q 'http://selmag-catalogue-service' \
-                && echo "$body" | grep -q 'selmag-eureka-server-svc'; do
+                && echo "$body" | grep -q 'selmag-tempo-svc'; do
                 echo 'waiting for config-server (cloudconfig+k8s for customer-app)...'
                 sleep 2
               done
@@ -69,13 +69,23 @@ spec:
             # k8s-профиля), поэтому живёт только здесь, а не в remote-конфиге.
             - name: SPRING_CLOUD_CONFIG_URI
               value: http://config:config-password@selmag-config-server-svc:8888
-            # issuer-uri, Eureka и tracing — в
+            # issuer-uri и tracing — в
             # config/cloud/selmag-customer-app/{cloudconfig,k8s}/*.yml
             - name: JAVA_OPTS
               value: "-XX:MaxRAMPercentage=75"
             # Loki4j appender включается только при заданном LOKI (см. logback.xml)
             - name: LOKI
               value: http://selmag-loki-svc:3100
+            # Eureka в minikube не разворачивается: выключаем реестр и клиентский
+            # load balancing, а catalogue/feedback ищем напрямую по k8s Service DNS.
+            - name: EUREKA_CLIENT_ENABLED
+              value: "false"
+            - name: SPRING_CLOUD_LOADBALANCER_ENABLED
+              value: "false"
+            - name: SELMAG_SERVICES_CATALOGUE_URI
+              value: http://selmag-catalogue-service-svc:8081
+            - name: SELMAG_SERVICES_FEEDBACK_URI
+              value: http://selmag-feedback-service-svc:8084
           # /actuator/** закрыт SCOPE_metrics (отдельная resource-server-цепочка @Order(0)),
           # поэтому HTTP-пробы получили бы 401
           startupProbe:
@@ -105,6 +115,7 @@ metadata:
 spec:
   selector:
     app: selmag-customer-app
+  type: ClusterIP
   ports:
     - port: 8083
       name: http
