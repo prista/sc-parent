@@ -46,22 +46,17 @@ minikube ssh -- free -h
 
 | Сервис | Профиль |
 |---|---|
-| `config-server` | `standalone,native` |
-| `catalogue-service`, `manager-app`, `customer-app`, `feedback-service` | `cloudconfig,k8s` |
+| `catalogue-service`, `manager-app`, `customer-app`, `feedback-service` | `k8s` |
 | `keycloak` | — (`start-dev --import-realm`) |
-| `eureka-server`, `api-gateway`, `admin-server` | в k8s не запускаем |
+| `admin-server` | в k8s не запускаем |
 
-`cloudconfig` включает config-клиент и приносит базу, `k8s` — отличия кластера
-(datasource, оба issuer-URI, `keycloak.uri`, tracing). Порядок важен: последний выигрывает.
+Все настройки кластера лежат в `application-k8s.yml`/`application-k8s.yaml` каждого модуля
+(`src/main/resources`): datasource/MongoDB, оба issuer-URI, `keycloak.uri`, адреса
+`selmag.services.*`, tracing. Профиль выбирается одной переменной
+`SPRING_PROFILES_ACTIVE=k8s`; config-server, Eureka и service-id в адресах не используются —
+только прямые Kubernetes Service DNS (`selmag-catalogue-service-svc:8081` и т.п.).
 `manager-app`/`customer-app` дополнительно задают `server.forward-headers-strategy: framework`,
 чтобы за ingress `redirect_uri` для OAuth строился от внешнего хоста.
-
-Блок `eureka.*` в k8s-файле remote-конфига остался от прежнего режима, но Eureka в minikube
-не разворачивается: манифесты сервисов переопределяют конфиг переменными
-`EUREKA_CLIENT_ENABLED=false` и `SPRING_CLOUD_LOADBALANCER_ENABLED=false`, а вместо
-service-id используют прямые адреса Kubernetes Service
-(`SELMAG_SERVICES_CATALOGUE_URI=http://selmag-catalogue-service-svc:8081`,
-`SELMAG_SERVICES_FEEDBACK_URI=http://selmag-feedback-service-svc:8084`).
 
 ## 3. Инфраструктура
 
@@ -115,40 +110,7 @@ kubectl rollout restart deployment/keycloak-deployment
 kubectl rollout status deployment/keycloak-deployment
 ```
 
-## 4. config-server
-
-```bash
-./mvnw -pl config-server -am clean package -DskipTests
-docker compose build config-server
-minikube image load selmag/config-server:26.1.1
-
-kubectl create configmap selmag-config-server-config \
-  --from-file=config/cloud/selmag-api-gateway/cloudconfig/selmag-api-gateway-cloudconfig.yml \
-  --from-file=config/cloud/selmag-api-gateway/k8s/selmag-api-gateway-k8s.yml \
-  --from-file=config/cloud/selmag-catalogue-service/cloudconfig/selmag-catalogue-service-cloudconfig.yml \
-  --from-file=config/cloud/selmag-catalogue-service/k8s/selmag-catalogue-service-k8s.yml \
-  --from-file=config/cloud/selmag-customer-app/cloudconfig/selmag-customer-app-cloudconfig.yml \
-  --from-file=config/cloud/selmag-customer-app/k8s/selmag-customer-app-k8s.yml \
-  --from-file=config/cloud/selmag-feedback-service/cloudconfig/selmag-feedback-service-cloudconfig.yml \
-  --from-file=config/cloud/selmag-feedback-service/k8s/selmag-feedback-service-k8s.yml \
-  --from-file=config/cloud/selmag-manager-app/cloudconfig/selmag-manager-app-cloudconfig.yml \
-  --from-file=config/cloud/selmag-manager-app/k8s/selmag-manager-app-k8s.yml \
-  --dry-run=client -o yaml > k8s/infrastructure/config-server-configmap.yaml
-
-kubectl apply -f k8s/infrastructure/config-server-configmap.yaml
-kubectl apply -f k8s/services/config-server-deployment.yaml
-# том ConfigMap обновляется асинхронно — перезапуск гарантирует, что сервер отдаёт новый файл
-kubectl rollout restart deployment/selmag-config-server-deployment
-kubectl rollout status deployment/selmag-config-server-deployment
-```
-
-Правка любого файла из `config/cloud/**` (например, включение экспорта в Tempo) действует
-только после перегенерации этой ConfigMap и рестарта config-server. Приложения читают
-remote-конфиг при старте, поэтому после смены их k8s-профиля нужен ещё
-`kubectl rollout restart deployment/selmag-<service>-deployment` для каждого затронутого
-сервиса.
-
-## 5. catalogue-service
+## 4. catalogue-service
 
 ```bash
 ./mvnw -pl catalogue-service -am clean package -DskipTests
@@ -156,8 +118,8 @@ docker compose build catalogue-service
 minikube image load selmag/catalogue-service:26.1.1
 kubectl apply -f k8s/services/catalogue-service-deployment.yaml
 ```
-
-## 6. manager-app
+Swagger UI: `http://catalogue.selmag.192.168.64.2.nip.io/swagger-ui/index.html`
+## 5. manager-app
 
 ```bash
 ./mvnw -pl manager-app -am clean package -DskipTests
@@ -172,7 +134,7 @@ Ingress-хост обязан быть в `redirectUris`/`webOrigins` клиен
 `realm-export.json` (см. раздел 3). `seed-data.sql` в кластере не запускается:
 аутентификация делегирована Keycloak, Flyway сам создаёт схему `user_management`.
 
-## 7. customer-app
+## 6. customer-app
 
 ```bash
 ./mvnw -pl customer-app -am clean package -DskipTests
@@ -191,9 +153,9 @@ WebFlux строил `redirect_uri` от внешнего хоста (для р�
 `ForwardedHeaderTransformer`).
 
 `customer-app` ходит в `feedback-service` за избранным и отзывами: страница товара и избранное
-работают после выката `feedback-service` (раздел 8).
+работают после выката `feedback-service` (раздел 7).
 
-## 8. feedback-service
+## 7. feedback-service
 
 MongoDB поднимается из `k8s/infrastructure/feedback-db.yaml` (раздел 3).
 
@@ -208,14 +170,14 @@ kubectl rollout status deployment/selmag-feedback-service-deployment
 Swagger UI: `http://feedback.selmag.192.168.64.2.nip.io/swagger-ui/index.html` (Authorize —
 вход `j.daniels` / `password`). Клиенту `feedback-service-swagger-ui` в `realm-export.json`
 добавлены nip.io redirect URI (`/swagger-ui/*`, `/webjars/swagger-ui/*`) и web origin
-(см. раздел 3). В k8s-overlay задан `keycloak.uri`: `@SecurityScheme` в приложении раньше
-хардкодил localhost, теперь authorize/token URL приходят из этого свойства. REST доступен
-напрямую через ingress: `http://feedback.selmag.192.168.64.2.nip.io/api/v1/feedback-api/...`
-(api-gateway в minikube не разворачивается). SBA-клиент в k8s выключен (из cloudconfig),
+(см. раздел 3). В `application-k8s.yml` задан `keycloak.uri`: `@SecurityScheme` в приложении
+раньше хардкодил localhost, теперь authorize/token URL приходят из этого свойства. REST
+доступен напрямую через ingress: `http://feedback.selmag.192.168.64.2.nip.io/api/v1/feedback-api/...`.
+SBA-клиент в k8s выключен (`spring.boot.admin.client.enabled: false` в `application.yml`),
 поэтому `feedback-service-metrics-client` не используется. Метрики пода скрапит центральный
-`vmagent` по аннотациям `prometheus.io/*` (раздел 9).
+`vmagent` по аннотациям `prometheus.io/*` (раздел 8).
 
-## 9. Метрики: центральный vmagent → VictoriaMetrics (push)
+## 8. Метрики: центральный vmagent → VictoriaMetrics (push)
 
 Метрики всех четырёх сервисов собирает один `vmagent` Deployment
 (`k8s/infrastructure/vmagent.yaml`):
@@ -259,7 +221,7 @@ UI: `http://$(minikube ip):30428/vmui/`.
 - альтернатива, если VM недоступна из подов, — sidecar `vmagent` в каждом поде
   (скрапит localhost и пушит сам), но тогда конфиг и контейнер дублируются на каждый сервис.
 
-## 10. Grafana
+## 9. Grafana
 
 Grafana 13.3.0 (та же версия, что в `docker-compose.yaml`) развёрнута из
 `k8s/infrastructure/grafana.yaml`: PVC 1Gi, Deployment, ClusterIP Service и Ingress
@@ -276,7 +238,7 @@ Grafana 13.3.0 (та же версия, что в `docker-compose.yaml`) раз�
   - JVM-дашборд `jvm-micrometer` в папке `selmag` — общий
     `config/grafana/dashboards/jvm-micrometer.json`;
   - provider — общий `config/grafana/provisioning/dashboards/dashboards.yml`.
-- Панель `logs loki` работает, когда приложения шлют логи в Loki (раздел 11).
+- Панель `logs loki` работает, когда приложения шлют логи в Loki (раздел 10).
 - Состояние (`grafana.db`) — на PVC `selmag-grafana-pvc`. `standard` в minikube — hostPath,
   `fsGroup` к нему не применяется, поэтому initContainer делает `chown 472:0`.
 
@@ -300,7 +262,7 @@ curl -s -u admin:admin http://grafana.selmag.192.168.64.2.nip.io/api/datasources
 curl -s -u admin:admin 'http://grafana.selmag.192.168.64.2.nip.io/api/search?query=JVM'
 ```
 
-## 11. Loki
+## 10. Loki
 
 Логи приложений собирает Loki 3.6.20 (`k8s/infrastructure/loki.yaml`): ConfigMap
 `selmag-loki-config`, PVC `selmag-loki-pvc` 1Gi, Deployment `selmag-loki-deployment`
@@ -308,8 +270,7 @@ curl -s -u admin:admin 'http://grafana.selmag.192.168.64.2.nip.io/api/search?que
 
 - Приложения шлют логи через `Loki4jAppender` из `logback.xml`, который включается
   переменной `LOKI`; в четырёх манифестах `k8s/services/*-deployment.yaml` задано
-  `LOKI=http://selmag-loki-svc:3100` (у `config-server` appender'а нет,
-  `admin-server` в k8s не запускается).
+  `LOKI=http://selmag-loki-svc:3100` (`admin-server` в k8s не запускается).
 - Метки потока: `app` (`selmag-…`, совпадает с переменной `application` дашборда),
   `host` (имя пода), `level`, `service_name`.
 - Конфиг: filesystem storage в `/loki`, schema v13/TSDB, retention 7 дней (compactor),
@@ -338,7 +299,7 @@ curl -sG http://localhost:3100/loki/api/v1/query_range \
 В Grafana: JVM (Micrometer) → панель `logs loki`; `application` — например
 `selmag-manager-app`.
 
-## 12. Tempo
+## 11. Tempo
 
 Трейсы собирает Tempo 3.1.1 (`k8s/infrastructure/tempo.yaml`): ConfigMap
 `selmag-tempo-config`, PVC `selmag-tempo-pvc` 1Gi, Deployment `selmag-tempo-deployment`,
@@ -348,19 +309,19 @@ ClusterIP Service `selmag-tempo-svc` с портами `3200` (query API), `4317
 - Конфиг: local storage в `/var/tempo` (`wal`/`blocks`), OTLP-приёмники на `0.0.0.0`,
   retention 7 дней (`backend_worker.compaction.block_retention` — ключ Tempo 3.x),
   reporting выключен, metrics generator нет.
-- Экспорт включается в k8s-профилях четырёх сервисов
-  (`config/cloud/selmag-{catalogue-service,manager-app,customer-app,feedback-service}/k8s/*.yml`):
+- Экспорт включается в `application-k8s.yml`/`application-k8s.yaml` четырёх сервисов:
   `management.tracing.export.enabled: true`, `management.tracing.export.otlp.enabled: true`,
   `management.opentelemetry.tracing.export.otlp.endpoint: http://selmag-tempo-svc:4318/v1/traces`,
-  `transport: http`. Sampling остаётся `0.1` из cloudconfig — трейсы редкие, для проверки
-  сгенерируйте несколько десятков запросов.
+  `transport: http`. Sampling — `0.1`, трейсы редкие, для проверки сгенерируйте несколько
+  десятков запросов.
 - `admin-server` в k8s не запускается.
 - `standard` — hostPath, `fsGroup` не применяется, UID образа `10001`, образ distroless:
   initContainer `curlimages/curl` делает `chown -R 10001:0 /var/tempo`; `kubectl exec ... sh`
   в Tempo не работает — только HTTP.
-- После правки `config/cloud/**` — перегенерация `selmag-config-server-config` (раздел 4),
-  рестарт config-server и перезапуск затронутых сервисов. После правки
-  `selmag-tempo-config` — `kubectl rollout restart deployment/selmag-tempo-deployment`.
+- После правки `application-k8s.*` — пересборка образа сервиса (`./mvnw -pl <module> -am clean
+  package -DskipTests` → `docker compose build <service>` → `minikube image load`) и
+  `kubectl rollout restart`. После правки `selmag-tempo-config` —
+  `kubectl rollout restart deployment/selmag-tempo-deployment`.
 - Grafana → Explore → datasource `tempo`: Search по Service Name или TraceQL
   `{resource.service.name="selmag-manager-app"}`. Экспортёр батчит ~5 с, Tempo индексирует
   до минуты.
@@ -378,12 +339,5 @@ curl -sG http://localhost:3200/api/search \
   --data-urlencode 'tags=service.name=selmag-manager-app'
 ```
 
-## 13. Удаление сервисов (if exist)
-
-```bash
-kubectl delete -f k8s/services/unused/api-gateway-deployment.yaml
-kubectl delete -f k8s/services/unused/eureka-server-deployment.yaml
-```
-
-Порядок: keycloak + БД → config-server → catalogue-service → manager-app → feedback-service → customer-app → VictoriaMetrics/vmagent → Loki → Tempo → Grafana.
+Порядок запуска: keycloak + БД → catalogue-service → manager-app → feedback-service → customer-app → VictoriaMetrics/vmagent → Loki → Tempo → Grafana.
 

@@ -1,22 +1,4 @@
 spring:
-  application:
-    name: selmag-catalogue-service
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          issuer-uri: http://localhost:8082/realms/selmag
-      client:
-        registration:
-          keycloak:
-            client-id: catalogue-service-metrics-client
-            client-secret: XzsC20nVY1uDO1xDAE1o7QsqkRqRyban
-            authorization-grant-type: client_credentials
-            scope:
-              - metrics_server
-        provider:
-          keycloak:
-            issuer-uri: http://localhost:8082/realms/selmag
   boot:
     admin:
       client:
@@ -29,54 +11,26 @@ spring:
     url: jdbc:postgresql://localhost:5432/catalogue
     username: catalogue
     password: catalogue
-  flyway:
-    schemas:
-      - public
-      - catalogue
-  jpa:
-    show-sql: true
-  cloud:
-    loadbalancer:
-      enabled: false # standalone profile - no service discovery
-    config:
-      enabled: false # standalone profile - configuration comes from local files
-server:
-  port: 8081
-logging:
-  level:
-    sql: info
-springdoc:
-  swagger-ui:
-    oauth:
-      client-id: catalogue-service-swagger-ui
-      use-pkce-with-authorization-code-grant: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8082/realms/selmag
+      client:
+        provider:
+          keycloak:
+            issuer-uri: http://localhost:8082/realms/selmag
 keycloak:
   uri: http://localhost:8082
 management:
   tracing:
-    sampling:
-      probability: 0.1
+    export:
+      enabled: true
+      otlp:
+        enabled: true
   opentelemetry:
     tracing:
       export:
         otlp:
           endpoint: http://localhost:4318/v1/traces
           transport: http
-  otlp:
-    metrics:
-      export:
-        enabled: false # metrics stay in Prometheus / VictoriaMetrics
-  health:
-    config:
-      enabled: false # config client is disabled in this profile
-    livenessstate:
-      enabled: true
-    readinessstate:
-      enabled: true
-  endpoints:
-    web:
-      exposure:
-        include: '*'
-eureka:
-  client:
-    enabled: false # standalone profile - no service discovery

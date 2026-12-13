@@ -1,0 +1,38 @@
+server:
+  port: 8083
+spring:
+  application:
+    name: selmag-customer-app
+  security:
+    oauth2:
+      client:
+        provider:
+          keycloak:
+            user-name-attribute: preferred_username
+        # Единственный registration: authorization_code + token relay — токен юзера
+        # пересылается вниз по цепочке, поэтому client_credentials не нужен.
+        registration:
+          keycloak:
+            client-id: customer-app
+            client-secret: vKR4vMsL2JtUMh9dN7adffMqY4Qn109m
+            authorization-grant-type: authorization_code
+            scope:
+              - openid
+              - view_catalogue
+management:
+  tracing:
+    sampling:
+      probability: 0.1
+  otlp:
+    metrics:
+      export:
+        enabled: false # metrics stay in Prometheus / VictoriaMetrics
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: '*'

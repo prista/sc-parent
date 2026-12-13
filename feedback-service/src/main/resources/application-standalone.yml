@@ -1,8 +1,4 @@
-server:
-  port: 8084
 spring:
-  application:
-    name: selmag-feedback-service
   boot:
     admin:
       client:
@@ -11,61 +7,28 @@ spring:
           name: feedback-service
           service-host-type: ip
         enabled: true
+  mongodb:
+    uri: mongodb://localhost:27017/feedback
   security:
     oauth2:
       resourceserver:
         jwt:
           issuer-uri: http://localhost:8082/realms/selmag
       client:
-        registration:
-          keycloak:
-            client-id: feedback-service-metrics-client
-            client-secret: gDHmJD2NJmpXsCdQ6rbycTAEH0WRcvfX
-            authorization-grant-type: client_credentials
-            scope:
-              - metrics_server
         provider:
           keycloak:
             issuer-uri: http://localhost:8082/realms/selmag
-  mongodb:
-    uri: mongodb://localhost:27017/feedback
-  cloud:
-    loadbalancer:
-      enabled: false
-    config:
-      enabled: false # standalone profile - configuration comes from local files
-springdoc:
-  swagger-ui:
-    oauth:
-      client-id: feedback-service-swagger-ui
-      use-pkce-with-authorization-code-grant: true
 keycloak:
   uri: http://localhost:8082
 management:
   tracing:
-    sampling:
-      probability: 0.1
+    export:
+      enabled: true
+      otlp:
+        enabled: true
   opentelemetry:
     tracing:
       export:
         otlp:
           endpoint: http://localhost:4318/v1/traces
           transport: http
-  otlp:
-    metrics:
-      export:
-        enabled: false # metrics stay in Prometheus / VictoriaMetrics
-  health:
-    config:
-      enabled: false # config client is disabled in this profile
-    livenessstate:
-      enabled: true
-    readinessstate:
-      enabled: true
-  endpoints:
-    web:
-      exposure:
-        include: '*'
-eureka:
-  client:
-    enabled: false

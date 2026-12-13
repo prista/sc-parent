@@ -1,0 +1,41 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: selmag-manager-app
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            client-id: manager-app
+            client-secret: GrMdYSYyh3L4Cl1tsVXFnHI2CrZonsfN
+            scope:
+              - openid
+              - view_catalogue
+              - edit_catalogue
+              - microprofile-jwt
+        provider:
+          keycloak:
+            user-name-attribute: preferred_username
+selmag:
+  services:
+    catalogue:
+      registration-id: keycloak
+management:
+  tracing:
+    sampling:
+      probability: 0.1
+  otlp:
+    metrics:
+      export:
+        enabled: false # metrics stay in Prometheus / VictoriaMetrics
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: '*'

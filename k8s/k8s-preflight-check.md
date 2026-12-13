@@ -45,9 +45,8 @@ grep -rl '192\.168\.64\.2' k8s config | sort
   (`manager-app`, `customer-app`, `catalogue-service-swagger-ui`,
   `feedback-service-swagger-ui`), затем перегенерация
   `k8s/infrastructure/keycloak-realm-configmap.yaml` и `rollout restart deployment/keycloak-deployment`;
-- `config/cloud/*/k8s/*.yml` — issuer-uri и `keycloak.uri` четырёх сервисов, затем
-  перегенерация `k8s/infrastructure/config-server-configmap.yaml`, рестарт
-  `selmag-config-server-deployment` и четырёх сервисов;
+- `*/src/main/resources/application-k8s.*` — issuer-uri, `keycloak.uri` и адреса
+  Kubernetes Service четырёх сервисов, затем пересборка их образов и `rollout restart`;
 - `k8s/infrastructure/vmagent.yaml` — `token_url`, затем `rollout restart deployment/selmag-vmagent-deployment`;
 - `k8s/infrastructure/grafana.yaml` — Ingress host и `GF_SERVER_ROOT_URL`;
 - `k8s/services/*-deployment.yaml` — ingress-хосты и init-контейнеры `wait-for-keycloak`.

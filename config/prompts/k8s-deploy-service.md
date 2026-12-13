@@ -7,9 +7,9 @@
 
 В minikube (`vfkit`, containerd, ingress-nginx, node `192.168.64.2`) уже работают
 `keycloak` (NodePort 30082, `KC_HOSTNAME=http://keycloak.selmag.192.168.64.2.nip.io:30082`),
-`selmag-config-server`, `selmag-catalogue-service` и `selmag-manager-app`,
+`selmag-catalogue-service` и `selmag-manager-app`,
 а также мониторинг: VictoriaMetrics с vmagent, Grafana, Loki и Tempo.
-Эталонная реализация выката — `manager-app`: её манифесты, k8s-overlay и записи в
+Эталонная реализация выката — `manager-app`: её манифест, профиль `k8s` и записи в
 `k8s/k8s-how-to.md` надо повторить, а не изобретать заново.
 
 ## Задача
@@ -19,13 +19,13 @@
 ## Сначала прочитай (не пересказывай — это инструкция)
 
 - `k8s/k8s-how-to.md` — пошаговый запуск кластера и сервисов;
-- `CLAUDE.md`, раздел «Profile k8s (minikube)»;
+- `CLAUDE.md`, раздел «Profiles»;
 - эталоны:
   - `k8s/services/manager-app-deployment.yaml` — Deployment + ClusterIP Service + Ingress + init-контейнеры;
   - `k8s/infrastructure/manager-db.yaml` — StatefulSet БД (headless Service, PVC, pg_isready);
-  - `config/cloud/selmag-manager-app/k8s/selmag-manager-app-k8s.yml` — k8s-overlay;
+  - `manager-app/src/main/resources/application-k8s.yaml` — профиль `k8s`;
 - конфиг сервиса: `<module>/src/main/resources/application*.y*ml`,
-  `config/cloud/selmag-<service>/`, `docker-compose.yaml` (образ, порт, БД).
+  `docker-compose.yaml` (образ, порт, БД).
 
 Проверь состояние: `minikube status`, `minikube ip`, `kubectl get pods,svc,ingress -A`,
 `docker info` (если Docker Desktop выключен — запусти его).
@@ -42,30 +42,25 @@
 
 ## Инварианты — повторять как в manager-app
 
-- профиль `SPRING_PROFILES_ACTIVE=cloudconfig,k8s`;
-  `SPRING_CLOUD_CONFIG_URI=http://config:config-password@selmag-config-server-svc:8888`;
+- профиль `SPRING_PROFILES_ACTIVE=k8s`; config-server, Eureka и load balancing не используются;
 - issuer-URI байт-в-байт = `KC_HOSTNAME`:
   `http://keycloak.selmag.<minikube-ip>.nip.io:30082/realms/selmag`;
-- в k8s-overlay — только отличия от cloudconfig (datasource, оба issuer, tracing endpoint);
-  креды, Keycloak-регистрация, SBA=false — из cloudconfig;
-- Eureka в k8s не разворачивается: в Deployment задать `EUREKA_CLIENT_ENABLED=false` и
-  `SPRING_CLOUD_LOADBALANCER_ENABLED=false`;
-  межсервисные URI — прямые адреса k8s Service
-  (`SELMAG_SERVICES_CATALOGUE_URI=http://selmag-<service>-svc:<port>`), **не** Eureka service-id;
+- общая конфигурация — в `application.yml`, кластерные значения — в
+  `<module>/src/main/resources/application-k8s.y*ml` (datasource, оба issuer, `keycloak.uri`,
+  адреса `selmag.services.*`, tracing endpoint);
+- межсервисные URI — прямые адреса k8s Service
+  (`http://selmag-<service>-svc:<port>`), **не** service-id;
 - пробы только `tcpSocket` на порт приложения (`/actuator/**` закрыт `SCOPE_metrics`);
 - tracing/OTLP export включить, если сервис трассируется:
   `management.tracing.export.enabled: true`, `management.tracing.export.otlp.enabled: true`,
   `management.opentelemetry.tracing.export.otlp.endpoint: http://selmag-tempo-svc:4318/v1/traces`,
-  `transport: http`; sampling оставить из cloudconfig. Loki и Tempo уже в кластере;
+  `transport: http`; sampling — из `application.yml`. Loki и Tempo уже в кластере;
   `LOKI=http://selmag-loki-svc:3100` задавать, если в сервисе есть Loki4j appender;
-- init-контейнеры: `wait-for-db`; `wait-for-config-server` (curl `/selmag-<service>/cloudconfig,k8s`,
-  grep по **значениям** — Config Server отвечает JSON); при OAuth-логине ещё `wait-for-keycloak`
+- init-контейнеры: `wait-for-db`; при OAuth-логине ещё `wait-for-keycloak`
   (`.well-known/openid-configuration`);
 - образ `selmag/<service>:26.1.1`: `./mvnw -pl <module> -am clean package -DskipTests` →
   `docker compose build <service>` → `minikube image load` (реестра нет); после пересборки
   того же тега — `kubectl rollout restart` (иначе `IfNotPresent` оставит старый образ);
-- при правке ConfigMap config-server — перегенерировать со **всеми** файлами (список в разделе 4
-  `k8s/k8s-how-to.md`) и `rollout restart` (том обновляется асинхронно);
 - при правке `realm-export.json` — перегенерировать `keycloak-realm-configmap.yaml`
   (`kubectl create configmap ... --dry-run=client -o yaml`) и `rollout restart` Keycloak
   (H2 эфемерна, realm переимпортируется);
@@ -75,10 +70,10 @@
 
 ## Сделай
 
-Манифест(ы) в `k8s/`, k8s-overlay в `config/cloud/selmag-<service>/k8s/`, правки
-realm/configmap при необходимости, обнови документацию. Собери образ, выкати и докажи:
+Манифест(ы) в `k8s/`, профиль `k8s` в `<module>/src/main/resources/`, правки
+realm при необходимости, обнови документацию. Собери образ, выкати и докажи:
 
-- pod Running, config-server отдаёт k8s-значения, в логах нет попыток регистрации в Eureka;
+- pod Running, сервис использует значения из `application-k8s.y*ml`;
 - для UI — 302 на Keycloak с правильным `redirect_uri`, затем реальный вход через Playwright
   и успешный вызов зависимого сервиса (например, список товаров и создание/удаление товара);
 - при наличии БД — Flyway history и схема.

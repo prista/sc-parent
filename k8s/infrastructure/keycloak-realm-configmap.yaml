@@ -125,13 +125,12 @@ data:
     \         \"name\": \"view-realm\",\n          \"description\": \"${role_view-realm}\",\n
     \         \"composite\": false,\n          \"clientRole\": true,\n          \"containerId\":
     \"38abce60-6149-49fa-a179-57ffbc2d1c38\",\n          \"attributes\": {}\n        }\n
-    \     ],\n      \"manager-app\": [],\n      \"api-gateway-metrics-client\": [],\n
-    \     \"security-admin-console\": [],\n      \"catalogue-service-metrics-client\":
-    [],\n      \"catalogue-service-swagger-ui\": [],\n      \"customer-app\": [],\n
-    \     \"account-console\": [],\n      \"broker\": [\n        {\n          \"id\":
-    \"be52e3fa-d318-4e3e-a284-87b60f2dce22\",\n          \"name\": \"read-token\",\n
-    \         \"description\": \"${role_read-token}\",\n          \"composite\": false,\n
-    \         \"clientRole\": true,\n          \"containerId\": \"097fccc4-311d-4ee3-b5d9-86b4ae905542\",\n
+    \     ],\n      \"manager-app\": [],\n      \"security-admin-console\": [],\n
+    \     \"catalogue-service-metrics-client\": [],\n      \"catalogue-service-swagger-ui\":
+    [],\n      \"customer-app\": [],\n      \"account-console\": [],\n      \"broker\":
+    [\n        {\n          \"id\": \"be52e3fa-d318-4e3e-a284-87b60f2dce22\",\n          \"name\":
+    \"read-token\",\n          \"description\": \"${role_read-token}\",\n          \"composite\":
+    false,\n          \"clientRole\": true,\n          \"containerId\": \"097fccc4-311d-4ee3-b5d9-86b4ae905542\",\n
     \         \"attributes\": {}\n        }\n      ],\n      \"victoria-metrics\":
     [],\n      \"feedback-service-metrics-client\": [],\n      \"admin-cli\": [],\n
     \     \"account\": [\n        {\n          \"id\": \"eab98b08-d4d0-412b-9d47-d8ecfb58f5be\",\n
@@ -203,21 +202,15 @@ data:
     \     \"totp\": false,\n      \"serviceAccountClientId\": \"admin-service\",\n
     \     \"disableableCredentialTypes\": [],\n      \"requiredActions\": [],\n      \"realmRoles\":
     [\n        \"default-roles-selmag\"\n      ],\n      \"notBefore\": 0,\n      \"groups\":
-    []\n    },\n    {\n      \"id\": \"a2cbf49e-ae5b-4854-af95-1f5c774ec1a4\",\n      \"username\":
-    \"service-account-api-gateway-metrics-client\",\n      \"emailVerified\": false,\n
-    \     \"createdTimestamp\": 1795185458659,\n      \"enabled\": true,\n      \"totp\":
-    false,\n      \"serviceAccountClientId\": \"api-gateway-metrics-client\",\n      \"disableableCredentialTypes\":
-    [],\n      \"requiredActions\": [],\n      \"realmRoles\": [\n        \"default-roles-selmag\"\n
-    \     ],\n      \"notBefore\": 0,\n      \"groups\": []\n    },\n    {\n      \"id\":
-    \"ee666293-7878-4998-be74-c8c57a97ffce\",\n      \"username\": \"service-account-catalogue-service-metrics-client\",\n
-    \     \"emailVerified\": false,\n      \"createdTimestamp\": 1793625936749,\n
-    \     \"enabled\": true,\n      \"totp\": false,\n      \"serviceAccountClientId\":
-    \"catalogue-service-metrics-client\",\n      \"disableableCredentialTypes\": [],\n
-    \     \"requiredActions\": [],\n      \"realmRoles\": [\n        \"default-roles-selmag\"\n
-    \     ],\n      \"notBefore\": 0,\n      \"groups\": []\n    },\n    {\n      \"id\":
-    \"6f85e84c-99cf-4ac2-b51c-71f22dc6b12e\",\n      \"username\": \"service-account-customer-app\",\n
-    \     \"emailVerified\": false,\n      \"createdTimestamp\": 1791546165738,\n
-    \     \"enabled\": true,\n      \"totp\": false,\n      \"serviceAccountClientId\":
+    []\n    },\n    {\n      \"id\": \"ee666293-7878-4998-be74-c8c57a97ffce\",\n      \"username\":
+    \"service-account-catalogue-service-metrics-client\",\n      \"emailVerified\":
+    false,\n      \"createdTimestamp\": 1793625936749,\n      \"enabled\": true,\n
+    \     \"totp\": false,\n      \"serviceAccountClientId\": \"catalogue-service-metrics-client\",\n
+    \     \"disableableCredentialTypes\": [],\n      \"requiredActions\": [],\n      \"realmRoles\":
+    [\n        \"default-roles-selmag\"\n      ],\n      \"notBefore\": 0,\n      \"groups\":
+    []\n    },\n    {\n      \"id\": \"6f85e84c-99cf-4ac2-b51c-71f22dc6b12e\",\n      \"username\":
+    \"service-account-customer-app\",\n      \"emailVerified\": false,\n      \"createdTimestamp\":
+    1791546165738,\n      \"enabled\": true,\n      \"totp\": false,\n      \"serviceAccountClientId\":
     \"customer-app\",\n      \"disableableCredentialTypes\": [],\n      \"requiredActions\":
     [],\n      \"realmRoles\": [\n        \"default-roles-selmag\"\n      ],\n      \"notBefore\":
     0,\n      \"groups\": []\n    },\n    {\n      \"id\": \"71e76de5-d0a0-4160-b913-2718e1ac7fc0\",\n
@@ -332,30 +325,9 @@ data:
     \     ],\n      \"optionalClientScopes\": [\n        \"edit_catalogue\",\n        \"address\",\n
     \       \"phone\",\n        \"offline_access\",\n        \"organization\",\n        \"view_catalogue\",\n
     \       \"metrics\",\n        \"microprofile-jwt\"\n      ]\n    },\n    {\n      \"id\":
-    \"8bd7ca82-824b-4de5-9b27-073364bf4f37\",\n      \"clientId\": \"api-gateway-metrics-client\",\n
-    \     \"name\": \"\",\n      \"description\": \"\",\n      \"rootUrl\": \"\",\n
-    \     \"adminUrl\": \"\",\n      \"baseUrl\": \"\",\n      \"surrogateAuthRequired\":
-    false,\n      \"enabled\": true,\n      \"alwaysDisplayInConsole\": false,\n      \"clientAuthenticatorType\":
-    \"client-secret\",\n      \"secret\": \"QXThewVNGgzp6nh1vN7fR6SXcfhMgk7O\",\n
-    \     \"redirectUris\": [\n        \"/*\"\n      ],\n      \"webOrigins\": [\n
-    \       \"/*\"\n      ],\n      \"notBefore\": 0,\n      \"bearerOnly\": false,\n
-    \     \"consentRequired\": false,\n      \"standardFlowEnabled\": false,\n      \"implicitFlowEnabled\":
-    false,\n      \"directAccessGrantsEnabled\": false,\n      \"serviceAccountsEnabled\":
-    true,\n      \"publicClient\": false,\n      \"frontchannelLogout\": true,\n      \"protocol\":
-    \"openid-connect\",\n      \"attributes\": {\n        \"realm_client\": \"false\",\n
-    \       \"oidc.ciba.grant.enabled\": \"false\",\n        \"client.secret.creation.time\":
-    \"1795185458\",\n        \"backchannel.logout.session.required\": \"true\",\n
-    \       \"oauth2.device.authorization.grant.enabled\": \"false\",\n        \"backchannel.logout.revoke.offline.tokens\":
-    \"false\"\n      },\n      \"authenticationFlowBindingOverrides\": {},\n      \"fullScopeAllowed\":
-    true,\n      \"nodeReRegistrationTimeout\": -1,\n      \"defaultClientScopes\":
-    [\n        \"web-origins\",\n        \"service_account\",\n        \"acr\",\n
-    \       \"roles\",\n        \"profile\",\n        \"basic\",\n        \"email\"\n
-    \     ],\n      \"optionalClientScopes\": [\n        \"edit_catalogue\",\n        \"address\",\n
-    \       \"phone\",\n        \"offline_access\",\n        \"organization\",\n        \"view_catalogue\",\n
-    \       \"metrics_server\",\n        \"microprofile-jwt\"\n      ]\n    },\n    {\n
-    \     \"id\": \"097fccc4-311d-4ee3-b5d9-86b4ae905542\",\n      \"clientId\": \"broker\",\n
-    \     \"name\": \"${client_broker}\",\n      \"surrogateAuthRequired\": false,\n
-    \     \"enabled\": true,\n      \"alwaysDisplayInConsole\": false,\n      \"clientAuthenticatorType\":
+    \"097fccc4-311d-4ee3-b5d9-86b4ae905542\",\n      \"clientId\": \"broker\",\n      \"name\":
+    \"${client_broker}\",\n      \"surrogateAuthRequired\": false,\n      \"enabled\":
+    true,\n      \"alwaysDisplayInConsole\": false,\n      \"clientAuthenticatorType\":
     \"client-secret\",\n      \"redirectUris\": [],\n      \"webOrigins\": [],\n      \"notBefore\":
     0,\n      \"bearerOnly\": true,\n      \"consentRequired\": false,\n      \"standardFlowEnabled\":
     true,\n      \"implicitFlowEnabled\": false,\n      \"directAccessGrantsEnabled\":

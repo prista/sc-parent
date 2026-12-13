@@ -27,23 +27,6 @@ spec:
             - sh
             - -c
             - until pg_isready -h selmag-catalogue-db-svc -p 5432 -U catalogue -d catalogue; do sleep 2; done
-        # spring.config.import: optional:configserver: не падает без сервера, а стартует
-        # с localhost-значениями и умирает позже. Ждём, пока config-server отдаст и базу
-        # (cloudconfig), и k8s-файл — это видно по маркерам из обоих файлов.
-        - name: wait-for-config-server
-          image: curlimages/curl:8.10.1
-          imagePullPolicy: IfNotPresent
-          command:
-            - sh
-            - -c
-            - |
-              until body=$(curl -fsS -u config:config-password \
-                  'http://selmag-config-server-svc:8888/selmag-catalogue-service/cloudconfig,k8s') \
-                && echo "$body" | grep -q 'catalogue-service-metrics-client' \
-                && echo "$body" | grep -q 'selmag-catalogue-db-svc'; do
-                echo 'waiting for config-server (cloudconfig+k8s for catalogue-service)...'
-                sleep 2
-              done
       containers:
         - name: selmag-catalogue-service
           image: selmag/catalogue-service:26.1.1
@@ -52,27 +35,14 @@ spec:
             - containerPort: 8081
               name: http
           env:
-            # cloudconfig — база из config-server, k8s — отличия кластера.
-            # Порядок важен: последний профиль выигрывает при конфликте ключей.
+            # datasource, оба issuer, keycloak.uri и tracing — в application-k8s.yaml
             - name: SPRING_PROFILES_ACTIVE
-              value: cloudconfig,k8s
-            # URI резолвится config-клиентом на этапе spring.config.import (до загрузки
-            # k8s-профиля), поэтому живёт только здесь, а не в remote-конфиге.
-            - name: SPRING_CLOUD_CONFIG_URI
-              value: http://config:config-password@selmag-config-server-svc:8888
-            # datasource, оба issuer, keycloak.uri, SBA=false и tracing — в
-            # config/cloud/selmag-catalogue-service/{cloudconfig,k8s}/*.yml
+              value: k8s
             - name: JAVA_OPTS
               value: "-XX:MaxRAMPercentage=75"
             # Loki4j appender включается только при заданном LOKI (см. logback.xml)
             - name: LOKI
               value: http://selmag-loki-svc:3100
-            # Eureka и клиентский load balancing в minikube не нужны: сервис никого
-            # не вызывает по service-id.
-            - name: EUREKA_CLIENT_ENABLED
-              value: "false"
-            - name: SPRING_CLOUD_LOADBALANCER_ENABLED
-              value: "false"
           # /actuator/** закрыт SCOPE_metrics, поэтому HTTP-пробы получили бы 401
           startupProbe:
             tcpSocket:

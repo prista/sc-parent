@@ -1,6 +1,6 @@
 name: selmag
 
-# Полный стек: инфраструктура + 8 приложений.
+# Полный стек: инфраструктура + 5 приложений.
 # Перед сборкой образов нужны -exec JAR-ы: ./mvnw clean package -DskipTests
 # Запуск: docker compose up -d --build
 #
@@ -125,45 +125,6 @@ services:
       timeout: 5s
       retries: 20
 
-  # ---------------- Конфигурация и discovery ----------------
-  config-server:
-    image: selmag/config-server:${IMAGE_TAG:-26.1.1}
-    build:
-      <<: *build
-      args:
-        JAR_FILE: config-server/target/config-server-${PROJECT_VERSION:-0.0.1-SNAPSHOT}-exec.jar
-    restart: unless-stopped
-    environment:
-      SPRING_PROFILES_ACTIVE: standalone,native
-      SELMAG_CONFIG_SEARCH_LOCATIONS: file:///config/{application}/{profile}
-    volumes:
-      - './config/cloud-compose:/config:ro'
-    ports:
-      - '8888:8888'
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8888'"]
-      interval: 5s
-      timeout: 3s
-      retries: 30
-
-  eureka-server:
-    image: selmag/eureka-server:${IMAGE_TAG:-26.1.1}
-    build:
-      <<: *build
-      args:
-        JAR_FILE: eureka-server/target/eureka-server-${PROJECT_VERSION:-0.0.1-SNAPSHOT}-exec.jar
-    restart: unless-stopped
-    environment:
-      SPRING_PROFILES_ACTIVE: standalone
-      LOKI: http://loki:3100
-    ports:
-      - '8761:8761'
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8761'"]
-      interval: 5s
-      timeout: 3s
-      retries: 30
-
   admin-server:
     image: selmag/admin-server:${IMAGE_TAG:-26.1.1}
     build:
@@ -173,7 +134,7 @@ services:
     restart: unless-stopped
     environment:
       <<: *app-env
-      # cloudconfig-профиля у admin-server нет — standalone + issuer на keycloak.localhost
+      # у admin-server единственный профиль — standalone; issuer задаём на keycloak.localhost
       SPRING_PROFILES_ACTIVE: standalone
       SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_KEYCLOAK_ISSUER_URI: http://keycloak.localhost:8082/realms/selmag
       SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI: http://keycloak.localhost:8082/realms/selmag
@@ -183,7 +144,7 @@ services:
       keycloak:
         condition: service_healthy
 
-  # ---------------- Бизнес-сервисы (cloudconfig) ----------------
+  # ---------------- Бизнес-сервисы (docker) ----------------
   catalogue-service:
     image: selmag/catalogue-service:${IMAGE_TAG:-26.1.1}
     build:
@@ -193,15 +154,10 @@ services:
     restart: unless-stopped
     environment:
       <<: *app-env
-      SPRING_PROFILES_ACTIVE: cloudconfig
-      SPRING_CLOUD_CONFIG_URI: http://config:config-password@config-server:8888
+      SPRING_PROFILES_ACTIVE: docker
     ports:
-      - '8081:8081' # нужен для Swagger UI; REST — через api-gateway
+      - '8081:8081' # REST и Swagger UI — напрямую
     depends_on:
-      config-server:
-        condition: service_healthy
-      eureka-server:
-        condition: service_healthy
       keycloak:
         condition: service_healthy
       catalogue-db:
@@ -216,15 +172,10 @@ services:
     restart: unless-stopped
     environment:
       <<: *app-env
-      SPRING_PROFILES_ACTIVE: cloudconfig
-      SPRING_CLOUD_CONFIG_URI: http://config:config-password@config-server:8888
+      SPRING_PROFILES_ACTIVE: docker
     ports:
-      - '8084:8084' # нужен для Swagger UI; REST — через api-gateway
+      - '8084:8084' # REST и Swagger UI — напрямую
     depends_on:
-      config-server:
-        condition: service_healthy
-      eureka-server:
-        condition: service_healthy
       keycloak:
         condition: service_healthy
       feedback-db:
@@ -239,15 +190,10 @@ services:
     restart: unless-stopped
     environment:
       <<: *app-env
-      SPRING_PROFILES_ACTIVE: cloudconfig
-      SPRING_CLOUD_CONFIG_URI: http://config:config-password@config-server:8888
+      SPRING_PROFILES_ACTIVE: docker
     ports:
       - '8080:8080'
     depends_on:
-      config-server:
-        condition: service_healthy
-      eureka-server:
-        condition: service_healthy
       keycloak:
         condition: service_healthy
       manager-db:
@@ -262,36 +208,10 @@ services:
     restart: unless-stopped
     environment:
       <<: *app-env
-      SPRING_PROFILES_ACTIVE: cloudconfig
-      SPRING_CLOUD_CONFIG_URI: http://config:config-password@config-server:8888
+      SPRING_PROFILES_ACTIVE: docker
     ports:
       - '8083:8083'
     depends_on:
-      config-server:
-        condition: service_healthy
-      eureka-server:
-        condition: service_healthy
-      keycloak:
-        condition: service_healthy
-
-  api-gateway:
-    image: selmag/api-gateway:${IMAGE_TAG:-26.1.1}
-    build:
-      <<: *build
-      args:
-        JAR_FILE: api-gateway/target/api-gateway-${PROJECT_VERSION:-0.0.1-SNAPSHOT}-exec.jar
-    restart: unless-stopped
-    environment:
-      <<: *app-env
-      SPRING_PROFILES_ACTIVE: cloudconfig
-      SPRING_CLOUD_CONFIG_URI: http://config:config-password@config-server:8888
-    ports:
-      - '8086:8086'
-    depends_on:
-      config-server:
-        condition: service_healthy
-      eureka-server:
-        condition: service_healthy
       keycloak:
         condition: service_healthy
 

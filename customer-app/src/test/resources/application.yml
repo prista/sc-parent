@@ -1,17 +1,10 @@
-spring:
-  cloud:
-    loadbalancer:
-      enabled: false
-    config:
-      enabled: false # tests must not contact Config Server
-eureka:
-  client:
-    enabled: false
-
+selmag:
+  services:
+    catalogue:
+      uri: http://localhost:54321
+    feedback:
+      uri: http://localhost:54321
 management:
-  health:
-    config:
-      enabled: false # config client is disabled in tests
   tracing:
     export:
       enabled: false

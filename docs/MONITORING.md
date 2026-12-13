@@ -115,7 +115,7 @@ SPRING_PROFILES_ACTIVE=standalone LOKI=http://127.0.0.1:3100 \
 
 Appender шлёт метки `app`, `host`, `level`; `service_name` и `detected_level` добавляет уже сам Loki. Значения `app`:
 
-`selmag-admin-service`, `selmag-api-gateway`, `selmag-catalogue-service`, `selmag-customer-app`, `selmag-feedback-service`, `selmag-manager-app`.
+`selmag-admin-service`, `selmag-catalogue-service`, `selmag-customer-app`, `selmag-feedback-service`, `selmag-manager-app`.
 
 При включённом трейсинге строки логов начинаются с `[traceId-spanId]`: в консоли это делает Boot-паттерн (`%correlationId`, включается автоматически при наличии Micrometer Tracing), а в сообщение для Loki его добавляет pattern `Loki4jAppender`. По trace ID можно перейти из строки лога в соответствующий трейс Tempo.
 
@@ -140,7 +140,7 @@ Loki буферизует записи: батч уходит раз в 60 се�
 | `catalogue-service` | `selmag-catalogue-service` |
 | `feedback-service` | `selmag-feedback-service` |
 
-Сэмплирование зависит от профиля: в `config/cloud` (cloudconfig) — `0.1`, в `config/cloud-compose` — `1.0`; в k8s (профиль `k8s`) остаётся `0.1`. Экспорт OTLP-метрик отключён (метрики остаются в Prometheus/VictoriaMetrics).
+Сэмплирование зависит от профиля: в `standalone` и `k8s` — `0.1` (у `customer-app` в `standalone` — `1.0`), в `docker` — `1.0`. Экспорт OTLP-метрик отключён (метрики остаются в Prometheus/VictoriaMetrics).
 
 ### Как это работает
 
@@ -212,25 +212,6 @@ Loki буферизует записи: батч уходит раз в 60 се�
 
 Если панель пустая: приложение запущено без `LOKI`, ещё не прошёл 60-секундный батч или выбрано другое значение `application`.
 
-## Service discovery (Eureka) и мониторинг
-
-`eureka-server` (`http://localhost:8761`) — не бэкенд наблюдаемости: он не хранит метрики, логи или трейсы и сам не инструментирован. Он нужен только для того, чтобы в профиле `cloud` сервисы находили друг друга по service-id (`selmag-catalogue-service`, `selmag-feedback-service`). Как запускать сервисы в этом режиме (все четыре бизнес-сервиса — с `cloud`, `admin-server` и `eureka-server` — с `standalone`) — см. `CLOUD-SERVICES.md`.
-
-Что не меняется при переходе `standalone` → `cloud`:
-
-- `spring.application.name` остаётся прежним, поэтому `service.name` в Tempo и метка `app` в Loki не меняются;
-- `/actuator/prometheus` по-прежнему скрапится VictoriaMetrics по `localhost:8080/8081/8083/8084` — скрапер не ходит через Eureka;
-- OTLP-трейсинг (`http://localhost:4318/v1/traces`) и propagation `traceparent` работают и через load balancer: клиентский спан создаётся наблюдениями авто-конфигурированного `RestClient.Builder`/`WebClient.Builder`, поэтому LB-интерсептор/фильтр добавляется в конкретный клиент, а не через `@LoadBalanced`.
-
-Проверить реестр:
-
-```bash
-curl -s -H 'Accept: application/json' http://localhost:8761/eureka/apps \
-  | python3 -c "import json,sys; d=json.load(sys.stdin); print(sorted(a['name'] for a in d['applications']['application']))"
-```
-
-Ожидаемо четыре приложения: `SELMAG-CATALOGUE-SERVICE`, `SELMAG-CUSTOMER-APP`, `SELMAG-FEEDBACK-SERVICE`, `SELMAG-MANAGER-APP`; `selmag-eureka-server` (сам не регистрируется) и admin-service отсутствуют. Дашборд: `http://localhost:8761/`; предупреждение `SELF PRESERVATION MODE IS TURNED OFF` — ожидаемое для локальной конфигурации.
-
 ## Быстрая самопроверка
 
 ```bash
@@ -248,12 +229,9 @@ curl -s http://127.0.0.1:3200/ready
 # Grafana жива
 curl -s http://127.0.0.1:3000/api/health
 
-# Eureka видит четыре бизнес-сервиса (профиль cloud)
-curl -s -H 'Accept: application/json' http://127.0.0.1:8761/eureka/apps \
-  | python3 -c "import json,sys; print(len(json.load(sys.stdin)['applications']['application']))"
 ```
 
-Ожидаемо: VictoriaMetrics показывает 5 активных target'ов с `health: up`; `/loki/api/v1/labels` возвращает `["app","host","level",...]`; Tempo отвечает `ready`; Grafana — `{"database":"ok",...}`; Eureka — `4`.
+Ожидаемо: VictoriaMetrics показывает 5 активных target'ов с `health: up`; `/loki/api/v1/labels` возвращает `["app","host","level",...]`; Tempo отвечает `ready`; Grafana — `{"database":"ok",...}`.
 
 Типичные ошибки:
 
@@ -278,7 +256,7 @@ curl -s -H 'Accept: application/json' http://127.0.0.1:8761/eureka/apps \
   получает токен клиентом `victoria-metrics` и пишет в
   `selmag-victoria-metrics-svc:8428/api/v1/write`. VM развёрнута из
   `k8s/infrastructure/victoria-metrics.yaml`, UI — `http://$(minikube ip):30428/vmui/`.
-  Подробности и проверки — `k8s/k8s-how-to.md`, раздел 9.
+  Подробности и проверки — `k8s/k8s-how-to.md`, раздел 8.
 - **Grafana в кластере.** `k8s/infrastructure/grafana.yaml`: Deployment + PVC 1Gi + ClusterIP
   Service + Ingress `http://grafana.selmag.192.168.64.2.nip.io` (вход `admin`/`admin`).
   Provisioning — ConfigMap `selmag-grafana-config`: datasource'ы **VictoriaMetrics** (UID
@@ -287,21 +265,21 @@ curl -s -H 'Accept: application/json' http://127.0.0.1:8761/eureka/apps \
   `http://selmag-tempo-svc:3200`), а также JVM-дашборд `jvm-micrometer` в папке `selmag`.
   Конфиги берутся из `config/grafana/k8s/datasources.yml` (VM + Loki + Tempo) и общих
   с compose `dashboards.yml` / `jvm-micrometer.json`. Панель `logs loki` работает.
-  Подробности — `k8s/k8s-how-to.md`, разделы 10–12.
+  Подробности — `k8s/k8s-how-to.md`, разделы 9–11.
 - **Логи в Loki.** `k8s/infrastructure/loki.yaml`: Deployment + PVC 1Gi + ClusterIP
   `selmag-loki-svc:3100`; конфиг в ConfigMap `selmag-loki-config` (filesystem storage,
   schema v13, retention 7 дней). Четыре манифеста сервисов задают
   `LOKI=http://selmag-loki-svc:3100`, поэтому `Loki4jAppender` шлёт логи с метками
   `app`/`host`/`level`; `host` — имя пода. Батч уходит раз в 60 с. Подробности —
-  `k8s/k8s-how-to.md`, раздел 11.
+  `k8s/k8s-how-to.md`, раздел 10.
 - **Трейсы в Tempo.** `k8s/infrastructure/tempo.yaml`: Deployment + PVC 1Gi + ClusterIP
   `selmag-tempo-svc` (3200 query API, 4317 OTLP gRPC, 4318 OTLP HTTP); конфиг в ConfigMap
   `selmag-tempo-config` (local storage `/var/tempo`, retention 7 дней через
   `backend_worker.compaction.block_retention`, без metrics generator). Четыре k8s-оверлея
-  (`config/cloud/*/k8s/*.yml`) включают экспорт на
+  (`application-k8s.*`) включают экспорт на
   `http://selmag-tempo-svc:4318/v1/traces`. Sampling — `0.1`,
   трейсы редкие. Экспортёр батчит ~5 с, Tempo индексирует до минуты. Подробности —
-  `k8s/k8s-how-to.md`, раздел 12.
+  `k8s/k8s-how-to.md`, раздел 11.
 - **Адреса.** `host.docker.internal` исчезает: всё внутри кластера общается по Service DNS. У Grafana провижинятся `http://selmag-victoria-metrics-svc:8428`, `http://selmag-loki-svc:3100` и `http://selmag-tempo-svc:3200`. Приложения: `LOKI=http://selmag-loki-svc:3100`, OTLP — `http://selmag-tempo-svc:4318/v1/traces`. Между namespace используйте FQDN вида `loki.monitoring.svc.cluster.local`. `Access = Server` остаётся правильным.
 - **Keycloak.** Внутри кластера его порт — `8080`. Значение `iss` определяется `hostname` Keycloak, а `issuer-uri` всех сервисов должен совпадать с `iss` (обычно это внешний Ingress-URL). `token_url` для скрапа может ходить по внутреннему DNS. Вместо `start-dev` — `start` с базой данных.
 - **Скрапинг.** В кластере метрики собирает центральный `vmagent` (push): `kubernetes_sd_configs` с `role: pod`, фильтр по аннотациям `prometheus.io/scrape`, порт/путь из аннотаций, RBAC Role только на `pods` в `default`. Альтернативы — VictoriaMetrics Operator (`VMServiceScrape`) или sidecar `vmagent` в каждом поде (скрапит localhost, конфиг дублируется). Статические Service DNS-адреса корректны только при одной реплике.

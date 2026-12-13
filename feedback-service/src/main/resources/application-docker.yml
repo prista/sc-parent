@@ -1,0 +1,36 @@
+spring:
+  boot:
+    admin:
+      client:
+        url: http://admin-server:8085
+        instance:
+          name: feedback-service
+          service-host-type: ip
+        enabled: true
+  mongodb:
+    uri: mongodb://feedback-db:27017/feedback
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://keycloak.localhost:8082/realms/selmag
+      client:
+        provider:
+          keycloak:
+            issuer-uri: http://keycloak.localhost:8082/realms/selmag
+keycloak:
+  uri: http://keycloak.localhost:8082
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      enabled: true
+      otlp:
+        enabled: true
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://tempo:4318/v1/traces
+          transport: http

@@ -32,24 +32,6 @@ spec:
                 echo 'waiting for mongo...'
                 sleep 2
               done
-        # spring.config.import: optional:configserver: не падает без сервера, а стартует
-        # с localhost-значениями и умирает позже. Ждём, пока config-server отдаст и базу
-        # (cloudconfig), и k8s-файл — это видно по маркерам из обоих файлов.
-        # Config Server отвечает JSON (ключи в кавычках), поэтому ищем значения, не имена ключей.
-        - name: wait-for-config-server
-          image: curlimages/curl:8.10.1
-          imagePullPolicy: IfNotPresent
-          command:
-            - sh
-            - -c
-            - |
-              until body=$(curl -fsS -u config:config-password \
-                  'http://selmag-config-server-svc:8888/selmag-feedback-service/cloudconfig,k8s') \
-                && echo "$body" | grep -q 'feedback-service-swagger-ui' \
-                && echo "$body" | grep -q 'selmag-feedback-db-svc'; do
-                echo 'waiting for config-server (cloudconfig+k8s for feedback-service)...'
-                sleep 2
-              done
         # Boot резолвит OIDC-метаданные (issuer-uri) при старте, а у Keycloak нет
         # readiness probe: "pod Ready" может наступить раньше импорта realm.
         - name: wait-for-keycloak
@@ -73,27 +55,14 @@ spec:
             - containerPort: 8084
               name: http
           env:
-            # cloudconfig — база из config-server, k8s — отличия кластера.
-            # Порядок важен: последний профиль выигрывает при конфликте ключей.
+            # MongoDB, issuer, keycloak.uri и tracing — в application-k8s.yml
             - name: SPRING_PROFILES_ACTIVE
-              value: cloudconfig,k8s
-            # URI резолвится config-клиентом на этапе spring.config.import (до загрузки
-            # k8s-профиля), поэтому живёт только здесь, а не в remote-конфиге.
-            - name: SPRING_CLOUD_CONFIG_URI
-              value: http://config:config-password@selmag-config-server-svc:8888
-            # MongoDB, issuer, keycloak.uri и tracing — в
-            # config/cloud/selmag-feedback-service/{cloudconfig,k8s}/*.yml
+              value: k8s
             - name: JAVA_OPTS
               value: "-XX:MaxRAMPercentage=75"
             # Loki4j appender включается только при заданном LOKI (см. logback.xml)
             - name: LOKI
               value: http://selmag-loki-svc:3100
-            # Eureka и клиентский load balancing в minikube не нужны: сервис никого
-            # не вызывает по service-id.
-            - name: EUREKA_CLIENT_ENABLED
-              value: "false"
-            - name: SPRING_CLOUD_LOADBALANCER_ENABLED
-              value: "false"
           # /actuator/** закрыт SCOPE_metrics (отдельная resource-server-цепочка @Order(0)),
           # поэтому HTTP-пробы получили бы 401
           startupProbe:
