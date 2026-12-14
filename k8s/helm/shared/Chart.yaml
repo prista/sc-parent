@@ -1,0 +1,5 @@
+apiVersion: v2
+name: shared
+description: Common Kubernetes resources for selmag services
+type: library
+version: 0.1.0

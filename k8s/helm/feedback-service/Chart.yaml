@@ -1,0 +1,11 @@
+apiVersion: v2
+name: feedback-service
+description: Helm chart for selmag feedback-service
+type: application
+version: 0.1.0
+appVersion: "26.1.1"
+
+dependencies:
+  - name: shared
+    version: 0.1.0
+    repository: file://../shared

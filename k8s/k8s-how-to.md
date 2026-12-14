@@ -119,6 +119,8 @@ minikube image load selmag/catalogue-service:26.1.1
 kubectl apply -f k8s/services/catalogue-service-deployment.yaml
 ```
 Swagger UI: `http://catalogue.selmag.192.168.64.2.nip.io/swagger-ui/index.html`
+
+Деплой всех сервисов через Helm вместо `kubectl apply` описан в `k8s/how-to-helm.md`.
 ## 5. manager-app
 
 ```bash

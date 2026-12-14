@@ -1,0 +1,134 @@
+{{- define "shared.labels" -}}
+app: selmag-{{ .Chart.Name }}
+helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+app.kubernetes.io/name: {{ .Chart.Name }}
+{{- end -}}
+
+{{- define "shared.application" -}}
+{{- if .Values.config }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Chart.Name }}-config
+  labels:
+    {{- include "shared.labels" . | nindent 4 }}
+data:
+  application.yml: |
+    {{- toYaml .Values.config | nindent 4 }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: selmag-{{ .Chart.Name }}-deployment
+  labels:
+    {{- include "shared.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas | default 1 }}
+  selector:
+    matchLabels:
+      app: selmag-{{ .Chart.Name }}
+  template:
+    metadata:
+      labels:
+        app: selmag-{{ .Chart.Name }}
+      {{- if or .Values.config .Values.podAnnotations }}
+      annotations:
+        {{- if .Values.config }}
+        checksum/config: {{ toYaml .Values.config | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+    spec:
+      {{- with .Values.initContainers }}
+      initContainers:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: selmag-{{ .Chart.Name }}
+          image: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+          imagePullPolicy: {{ .Values.image.pullPolicy | default "IfNotPresent" }}
+          {{- if .Values.config }}
+          args:
+            - --spring.config.additional-location=/etc/opt/{{ .Chart.Name }}/
+          {{- end }}
+          ports:
+            - containerPort: {{ .Values.containerPort }}
+              name: http
+          {{- with .Values.env }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.probes }}
+          {{- with .startup }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .readiness }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .liveness }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if .Values.config }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/opt/{{ .Chart.Name }}
+              readOnly: true
+          {{- end }}
+      {{- if .Values.config }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Chart.Name }}-config
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: selmag-{{ .Chart.Name }}-svc
+  labels:
+    {{- include "shared.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type | default "ClusterIP" }}
+  selector:
+    app: selmag-{{ .Chart.Name }}
+  ports:
+    - port: {{ .Values.service.port | default .Values.containerPort }}
+      name: http
+      targetPort: http
+{{- if and .Values.ingress .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: selmag-{{ .Chart.Name }}-ingress
+  labels:
+    {{- include "shared.labels" . | nindent 4 }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: {{ .Values.ingress.path | default "/" }}
+            pathType: Prefix
+            backend:
+              service:
+                name: selmag-{{ .Chart.Name }}-svc
+                port:
+                  name: http
+{{- end }}
+{{- end -}}

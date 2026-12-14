@@ -1,0 +1,119 @@
+image:
+  repository: selmag/manager-app
+  tag: "26.1.1"
+  pullPolicy: IfNotPresent
+
+replicas: 1
+
+containerPort: 8080
+
+env:
+  - name: JAVA_OPTS
+    value: "-XX:MaxRAMPercentage=75"
+  # Loki4j appender включается только при заданном LOKI (см. logback.xml)
+  - name: LOKI
+    value: http://selmag-loki-svc:3100
+
+initContainers:
+  # не даём приложению уйти в CrashLoop, пока Postgres не начнёт принимать соединения
+  - name: wait-for-db
+    image: postgres:17.4-alpine
+    imagePullPolicy: IfNotPresent
+    command:
+      - sh
+      - -c
+      - until pg_isready -h selmag-manager-db-svc -p 5432 -U manager -d manager; do sleep 2; done
+  # Boot резолвит OIDC-метаданные (issuer-uri) при старте, а у Keycloak нет
+  # readiness probe: "pod Ready" может наступить раньше импорта realm.
+  - name: wait-for-keycloak
+    image: curlimages/curl:8.10.1
+    imagePullPolicy: IfNotPresent
+    command:
+      - sh
+      - -c
+      - |
+        until curl -fsS \
+            'http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag/.well-known/openid-configuration' \
+          | grep -q '"issuer"'; do
+          echo 'waiting for keycloak realm selmag...'
+          sleep 2
+        done
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    memory: 1536Mi
+
+# /actuator/** закрыт SCOPE_metrics (отдельная resource-server-цепочка @Order(0)),
+# поэтому HTTP-пробы получили бы 401
+probes:
+  startup:
+    tcpSocket:
+      port: http
+    periodSeconds: 5
+    failureThreshold: 60
+  readiness:
+    tcpSocket:
+      port: http
+    periodSeconds: 10
+  liveness:
+    tcpSocket:
+      port: http
+    periodSeconds: 20
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8080"
+  prometheus.io/path: /actuator/prometheus
+
+service:
+  type: ClusterIP
+  port: 8080
+
+ingress:
+  enabled: true
+  className: nginx
+  host: manager.selmag.192.168.64.2.nip.io
+  path: /
+
+# Внешний Spring-конфиг: чарт рендерит его в ConfigMap и монтирует в под.
+# Профиль k8s не активируется, чтобы не подтянулся application-k8s.yaml из образа.
+config:
+  server:
+    # ingress-nginx передаёт X-Forwarded-Host/Proto/Port: без framework-стратегии Spring
+    # строит redirect_uri от внутреннего адреса пода, и Keycloak отвергнет callback.
+    forward-headers-strategy: framework
+  spring:
+    datasource:
+      url: jdbc:postgresql://selmag-manager-db-svc:5432/manager
+      username: manager
+      password: manager
+    security:
+      oauth2:
+        resourceserver:
+          jwt:
+            # issuer обязан совпадать с KC_HOSTNAME байт-в-байт
+            issuer-uri: http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag
+        client:
+          provider:
+            keycloak:
+              issuer-uri: http://keycloak.selmag.192.168.64.2.nip.io:30082/realms/selmag
+  selmag:
+    services:
+      catalogue:
+        uri: http://selmag-catalogue-service-svc:8081
+  management:
+    tracing:
+      export:
+        enabled: true
+        otlp:
+          enabled: true
+    opentelemetry:
+      tracing:
+        export:
+          otlp:
+            # /v1/traces обязателен для transport: http
+            endpoint: http://selmag-tempo-svc:4318/v1/traces
+            transport: http
