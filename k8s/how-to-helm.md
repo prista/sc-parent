@@ -6,12 +6,29 @@ Helm управляет четырьмя бизнес-сервисами: `catal
 
 ```text
 k8s/helm/
-  shared/                 library-чарт: общие шаблоны для всех сервисов
-  catalogue-service/      чарт сервиса + values
-  manager-app/
+  shared/                     library-чарт: только общие шаблоны, без values.yaml
+    Chart.yaml                type: library, имя и версия shared
+    templates/_application.yaml  именованный шаблон shared.application
+
+  catalogue-service/          application-чарт сервиса
+    Chart.yaml                имя, версия, appVersion и зависимость от shared
+    Chart.lock                зафиксированная версия зависимости (создаёт helm dependency build)
+    values.yaml               образ, реплики, порт, пробы, env, config и ingress
+    templates/application.yaml   единственный шаблон: include "shared.application"
+    charts/shared-0.1.0.tgz   упакованная зависимость shared (создаёт helm dependency build)
+
+  manager-app/                устроены так же, отличаются values.yaml
   customer-app/
   feedback-service/
 ```
+
+Элементы Helm-чарта и что используется у нас:
+
+- **`Chart.yaml`** — описывает чарт: имя, версию, `appVersion` (версия образа, `26.1.1`) и тип. У `shared` указан `type: library` — такой чарт не устанавливается сам и не создаёт ресурсы, его шаблоны только подключаются из чартов сервисов. У сервисов `type: application` и зависимость `shared` через `file://../shared`.
+- **`values.yaml`** — значения по умолчанию: у сервисов здесь лежат параметры Deployment/Service/Ingress и Spring-конфиг в секции `config`. У library-чарта `shared` своего `values.yaml` нет: он получает значения чарта сервиса, который его подключает.
+- **`templates/`** — шаблоны манифестов. У сервиса один файл `templates/application.yaml`, который вызывает `shared.application`; вся логика генерации ConfigMap, Deployment, Service и Ingress находится в `shared/templates/_application.yaml`. Файлы, начинающиеся с `_`, Helm не рендерит как отдельные манифесты — это только набор именованных шаблонов.
+- **`charts/`** и **`Chart.lock`** — локальная зависимость `shared`: `helm dependency build` копирует её в `charts/` в виде `shared-0.1.0.tgz` и фиксирует версию в `Chart.lock`. Поэтому после изменения шаблонов в `k8s/helm/shared` нужно снова выполнить `helm dependency build` у затронутых сервисов, иначе Helm возьмёт старую упакованную версию.
+- **`templates/NOTES.txt`**, **`crds/`**, **`LICENSE`**, **`README.md`**, **`values.schema.json`** — необязательные элементы, в наших чартах не используются.
 
 `shared` не создаёт ресурсы сам по себе. Его шаблон `shared.application` по values рендерит:
 
