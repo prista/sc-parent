@@ -101,7 +101,21 @@ helm upgrade --install catalogue-service k8s/helm/catalogue-service \
 
 Для нескольких значений удобнее свой файл и `-f my-values.yaml`. Учтите, что URL Keycloak также продублирован в `initContainers` (`wait-for-keycloak`) — при смене адреса Keycloak его тоже нужно обновить в values. После изменения `config` Deployment перезапустит поды автоматически.
 
-## Удаление
+## Удаление (undeploy)
+
+Посмотреть установленные релизы:
+
+```bash
+helm list
+```
+
+Удалить один сервис (вместе с его Deployment, Service, Ingress и ConfigMap):
+
+```bash
+helm uninstall catalogue-service
+```
+
+Удалить все наши релизы:
 
 ```bash
 for s in catalogue-service manager-app customer-app feedback-service; do
@@ -109,4 +123,60 @@ for s in catalogue-service manager-app customer-app feedback-service; do
 done
 ```
 
+Проверить, что релизов и ресурсов сервисов не осталось:
+
+```bash
+helm list
+kubectl get deploy,svc,ingress | grep 'selmag-.*-\(deployment\|svc\|ingress\)' || true
+```
+
+`helm uninstall` удаляет только ресурсы чарта. Инфраструктура (БД, Keycloak, мониторинг) и релизы, установленные напрямую через `kubectl apply`, остаются на месте.
+
 Если после удаления чартов нужно вернуться к сырым манифестам — применить файлы из `k8s/services/` через `kubectl apply`.
+
+## Полное удаление (сервисы + инфраструктура)
+
+Удаляет всё, что разворачивали в minikube: сервисы, Keycloak, БД, мониторинг и данные в томах. Действие необратимо.
+
+```bash
+# 1. Сервисы через Helm
+for s in catalogue-service manager-app customer-app feedback-service; do
+  helm uninstall "$s"
+done
+
+# 2. Keycloak, БД, Loki, Tempo, VictoriaMetrics, vmagent, Grafana
+kubectl delete -f k8s/infrastructure/ --ignore-not-found
+
+# 3. PVC баз: StatefulSet не удаляет их вместе с собой
+kubectl delete pvc --ignore-not-found \
+  data-selmag-catalogue-db-0 \
+  data-selmag-feedback-db-0 \
+  data-selmag-manager-db-0
+
+# 4. Секрет vmagent создаётся вручную, не из манифестов
+kubectl delete secret selmag-victoria-metrics-client --ignore-not-found
+
+# 5. PV, которые остались в статусе Released после удаления PVC
+for pv in $(kubectl get pv -o jsonpath='{range .items[?(@.spec.claimRef.namespace=="default")]}{.metadata.name}{" "}{end}'); do
+  kubectl delete pv "$pv"
+done
+
+# 6. В minikube данные томов остаются на ноде — удалить каталоги
+minikube ssh -- sudo rm -rf \
+  /tmp/hostpath-provisioner/default/data-selmag-catalogue-db-0 \
+  /tmp/hostpath-provisioner/default/data-selmag-feedback-db-0 \
+  /tmp/hostpath-provisioner/default/data-selmag-manager-db-0 \
+  /tmp/hostpath-provisioner/default/selmag-grafana-pvc \
+  /tmp/hostpath-provisioner/default/selmag-loki-pvc \
+  /tmp/hostpath-provisioner/default/selmag-tempo-pvc
+```
+
+Проверить, что ресурсы удалены:
+
+```bash
+helm list
+kubectl get deploy,statefulset,svc,ingress,pvc,configmap,secret \
+  | grep -E 'selmag|keycloak' || true
+```
+
+Ingress-контроллер (`minikube addons enable ingress`) и сам кластер minikube при этом остаются. Чтобы удалить и их, выполните `minikube delete`.
